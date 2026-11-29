@@ -1,0 +1,22 @@
+name: VML v14 preview
+on:
+  push:
+    branches: [vml-v14-connection]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: release-v5.5
+          target: esp32
+          command: idf.py -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.vml' build && idf.py merge-bin -o vml-v14-preview.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vml-v14-preview
+          path: build/vml-v14-preview.bin
+          if-no-files-found: error
