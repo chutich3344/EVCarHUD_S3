@@ -23,7 +23,8 @@ NAMES = {1: "goi_ngan", 2: "bien_29B", 3: "NOI", 4: "NGAT", 5: "chi_dan", 6: "BT
          0x10: "BAT_HUD"}
 BT = {1: "ghep doi OK", 2: "ghep doi LOI ma", 3: "ACL noi stat", 4: "ACL ngat ly do", 5: "SPP mo", 7: "SPP dong status",
       8: "HUD tu ngat (VML im 60 s)", 9: "khoi dong lai (giu o VML)", 10: "TU khoi dong lai (Bluetooth ket)",
-      11: "TU khoi dong lai (ghep doi loi 2 lan, xoa khoa)"}
+      11: "TU khoi dong lai (ghep doi loi 2 lan)",
+      12: "TU khoi dong lai (ACL 20 s khong mo SPP)"}
 SEC = 0x1000
 
 

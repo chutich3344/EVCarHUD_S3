@@ -80,7 +80,8 @@ static void bt_ev(uint8_t code, uint8_t d1, uint8_t d2)
 static volatile int s_acl_try;               /* v14: so lan dien thoai noi ACL ma chua mo SPP (tu luc ngat) */
 static volatile int64_t s_acl_first;
 static volatile int s_auth_fail_n;
-static volatile bool s_auth_reset;          /* v15: ghep doi loi 2 lan -> xoa khoa + khoi dong lai (nhu anh rut dien) */
+static volatile bool s_auth_reset;
+static volatile int64_t s_acl_wait;        /* v15: luc dien thoai noi ACL ma chua mo SPP (0 = khong) */          /* v15: ghep doi loi 2 lan -> xoa khoa + khoi dong lai (nhu anh rut dien) */
 
 /* ---------- anh ---------- */
 static uint16_t *s_work;                     /* RGB565 60x60 vua giai ma */
@@ -898,7 +899,8 @@ static volatile bool s_restart_req;
 static const char *const BT_NAME[] = {"", "ghep doi OK", "ghep doi LOI ma", "ACL noi, stat", "ACL ngat, ly do", "SPP mo", "",
                                       "SPP dong, status", "HUD tu ngat (VML im 60 s)", "khoi dong lai (giu o VML)",
                                       "tu khoi dong lai (dien thoai cham 3 lan khong mo SPP)",
-                                      "tu khoi dong lai (ghep doi loi 2 lan, da xoa khoa cu)"};
+                                      "tu khoi dong lai (ghep doi loi 2 lan)",
+                                      "tu khoi dong lai (dien thoai noi ACL 20 s khong mo SPP)"};
 
 void ui_src_long_press(void)                 /* luong LVGL: chi dat co, vml_task lam */
 {
@@ -952,10 +954,24 @@ static void bt_watch(void)
         if (!s_handle && s_autorst < 2) {
             ++s_autorst;
             board_ui_lock();
-            ui_toast("Ghép đôi lỗi: HUD xoá khoá cũ, khởi động lại. Ghép lại trên điện thoại");
+            ui_toast("Ghép đôi lỗi: HUD tự khởi động lại");
             board_ui_unlock();
             vTaskDelay(pdMS_TO_TICKS(1500));
             hud_restart(11);
+        }
+    }
+    /* v15 (log 30/11): xoa thiet bi tren dien thoai roi ghep lai -> dien thoai noi ACL nhung KHONG ghep doi, KHONG mo SPP
+     * (khong co su kien ghep doi nao), ngoi im 24 s roi ngat, thu lai... cho toi khi rut dien HUD. Rut dien thi vao ngay.
+     * -> ACL noi 20 s ma chua mo SPP: tu khoi dong lai (toi da 2 lan lien tiep chua noi duoc). */
+    if (!s_handle && s_acl_wait && t - s_acl_wait > 20000) {
+        s_acl_wait = 0;
+        if (s_autorst > 100) s_autorst = 0;
+        if (s_autorst < 2) {
+            ++s_autorst;
+            board_ui_lock();
+            ui_toast("Bluetooth HUD kẹt: tự khởi động lại");
+            board_ui_unlock();
+            hud_restart(12);
         }
     }
     if (s_restart_req) {
@@ -1082,8 +1098,7 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
             bt_ev(2, (uint8_t)p->auth_cmpl.stat, 0);
             if (++s_auth_fail_n >= 2) {
                 /* 30/11: anh xoa thiet bi tren dien thoai roi ghep lai -> phai rut dien HUD moi duoc.
-                 * Loi 2 lan lien tiep: xoa khoa cua dien thoai do ben HUD + khoi dong lai Bluetooth (vml_task). */
-                esp_bt_gap_remove_bond_device(p->auth_cmpl.bda);
+                 * Loi 2 lan lien tiep: khoi dong lai (khong xoa khoa: dien thoai con khoa thi xoa lam hong them). */
                 s_auth_fail = true;
                 s_auth_reset = true;
             }
@@ -1095,10 +1110,12 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
             int64_t t = esp_timer_get_time() / 1000;
             if (!s_acl_try || t - s_acl_first > 180000) { s_acl_try = 0; s_acl_first = t; }
             ++s_acl_try;
+            s_acl_wait = t;
         }
         break;
     case ESP_BT_GAP_ACL_DISCONN_CMPL_STAT_EVT:
         bt_ev(4, (uint8_t)p->acl_disconn_cmpl_stat.reason, 0);
+        s_acl_wait = 0;
         if (!s_handle) esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
         break;
     default:
@@ -1121,6 +1138,7 @@ static void spp_cb(esp_spp_cb_event_t ev, esp_spp_cb_param_t *p)
     case ESP_SPP_SRV_OPEN_EVT:
         s_handle = p->srv_open.handle;
         s_acl_try = 0;
+        s_acl_wait = 0;
         bt_ev(5, 0, 0);
         s_state = 2;
         s_open_evt = true;
