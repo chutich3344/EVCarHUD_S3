@@ -80,6 +80,7 @@ static void bt_ev(uint8_t code, uint8_t d1, uint8_t d2)
 static volatile int s_acl_try;               /* v14: so lan dien thoai noi ACL ma chua mo SPP (tu luc ngat) */
 static volatile int64_t s_acl_first;
 static volatile int s_auth_fail_n;
+static volatile bool s_auth_reset;          /* v15: ghep doi loi 2 lan -> xoa khoa + khoi dong lai (nhu anh rut dien) */
 
 /* ---------- anh ---------- */
 static uint16_t *s_work;                     /* RGB565 60x60 vua giai ma */
@@ -896,7 +897,8 @@ static RTC_NOINIT_ATTR uint32_t s_autorst; /* so lan tu khoi dong lai lien tiep 
 static volatile bool s_restart_req;
 static const char *const BT_NAME[] = {"", "ghep doi OK", "ghep doi LOI ma", "ACL noi, stat", "ACL ngat, ly do", "SPP mo", "",
                                       "SPP dong, status", "HUD tu ngat (VML im 60 s)", "khoi dong lai (giu o VML)",
-                                      "tu khoi dong lai (dien thoai cham 3 lan khong mo SPP)"};
+                                      "tu khoi dong lai (dien thoai cham 3 lan khong mo SPP)",
+                                      "tu khoi dong lai (ghep doi loi 2 lan, da xoa khoa cu)"};
 
 void ui_src_long_press(void)                 /* luong LVGL: chi dat co, vml_task lam */
 {
@@ -943,6 +945,18 @@ static void bt_watch(void)
     if (!s_handle && t - scan_at > 10000) {      /* chua noi: 10 s bat lai cho tim thay/cho noi mot lan */
         scan_at = t;
         esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+    }
+    if (s_auth_reset) {
+        s_auth_reset = false;
+        if (s_autorst > 100) s_autorst = 0;
+        if (!s_handle && s_autorst < 2) {
+            ++s_autorst;
+            board_ui_lock();
+            ui_toast("Ghép đôi lỗi: HUD xoá khoá cũ, khởi động lại. Ghép lại trên điện thoại");
+            board_ui_unlock();
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            hud_restart(11);
+        }
     }
     if (s_restart_req) {
         s_restart_req = false;
@@ -1066,7 +1080,13 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
              * Xoa khoa HUD khong giup gi: dien thoai bo ghep doi thi tu ghep lai (Just Works) va ghi de khoa. */
             ESP_LOGW(TAG, "ghep doi loi (ma %d)", p->auth_cmpl.stat);
             bt_ev(2, (uint8_t)p->auth_cmpl.stat, 0);
-            if (++s_auth_fail_n >= 2) s_auth_fail = true;          /* 2 lan lien tiep moi bao bo ghep doi */
+            if (++s_auth_fail_n >= 2) {
+                /* 30/11: anh xoa thiet bi tren dien thoai roi ghep lai -> phai rut dien HUD moi duoc.
+                 * Loi 2 lan lien tiep: xoa khoa cua dien thoai do ben HUD + khoi dong lai Bluetooth (vml_task). */
+                esp_bt_gap_remove_bond_device(p->auth_cmpl.bda);
+                s_auth_fail = true;
+                s_auth_reset = true;
+            }
         }
         break;
     case ESP_BT_GAP_ACL_CONN_CMPL_STAT_EVT:            /* v14: dien thoai cham toi HUD (truoc khi mo SPP) */

@@ -22,7 +22,8 @@ SIZE = 0x30000            # 64 KB ban ghi + 64 KB chu (v10) + 64 KB anh mau (v12
 NAMES = {1: "goi_ngan", 2: "bien_29B", 3: "NOI", 4: "NGAT", 5: "chi_dan", 6: "BT", 7: "TOC_DO", 8: "GOI/PHUT",
          0x10: "BAT_HUD"}
 BT = {1: "ghep doi OK", 2: "ghep doi LOI ma", 3: "ACL noi stat", 4: "ACL ngat ly do", 5: "SPP mo", 7: "SPP dong status",
-      8: "HUD tu ngat (VML im 60 s)", 9: "khoi dong lai (giu o VML)", 10: "TU khoi dong lai (Bluetooth ket)"}
+      8: "HUD tu ngat (VML im 60 s)", 9: "khoi dong lai (giu o VML)", 10: "TU khoi dong lai (Bluetooth ket)",
+      11: "TU khoi dong lai (ghep doi loi 2 lan, xoa khoa)"}
 SEC = 0x1000
 
 
