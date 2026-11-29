@@ -19,6 +19,17 @@
 #define W_HALF  98
 #define W_DIVX  70                                   /* vach chia trong the bien (tinh tu mep trai the) */
 
+static void src_hold(lv_event_t *e)
+{
+    static uint32_t t0;
+    static bool done;
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) { t0 = lv_tick_get(); done = false; }
+    else if ((c == LV_EVENT_PRESSING || c == LV_EVENT_LONG_PRESSED_REPEAT) && !done && lv_tick_elaps(t0) > 2500) {
+        done = true;
+        ui_src_long_press();
+    }
+}
 static lv_obj_t *two, *w_top, *w_line, *w_chip, *w_chip_dot, *w_chip_l, *w_src, *w_src_l, *w_gps;
 static lv_obj_t *w_ct, *w_ex, *w_ex_l, *w_rs, *w_rs_l;
 static lv_obj_t *w_sp, *w_kmh, *w_clk, *w_num;
@@ -114,6 +125,9 @@ static void build_two(void)
     w_rs_l = mk_label(w_top, &ui_font_cap12, 0, (W_TOP_H - ui_font_cap12.line_height) / 2, "");
     w_src = mk_fill(w_top, 0, 4, 34, 16, 4);
     w_src_l = mk_label(w_src, &ui_font_cap12, 0, 0, "waze");
+    lv_obj_add_flag(w_src, LV_OBJ_FLAG_CLICKABLE);               /* v14: giu 2,5 s = khoi dong lai Bluetooth (ban VML) */
+    lv_obj_set_ext_click_area(w_src, 14);
+    lv_obj_add_event_cb(w_src, src_hold, LV_EVENT_ALL, NULL);
 
     w_sp = mk_box(two, W_SPX, W_Y, W_SPW, W_H);                   /* o toc do */
     w_card(w_sp);

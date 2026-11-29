@@ -21,6 +21,7 @@
 #include "esp_system.h"
 #include "esp_partition.h"
 #include "esp_ota_ops.h"
+#include "esp_attr.h"
 #include <stdlib.h>
 #include <stdarg.h>
 #include "freertos/FreeRTOS.h"
@@ -64,6 +65,21 @@ static int s_last_lim = -1, s_last_lim_shown = -1;
 static int s_conn_n, s_n0101, s_n40fe, s_n02ff;
 static volatile int s_drop;
 static int64_t s_last_rx;
+/* v14: met/10 cho log, 999999 (VML: "khong co") -> 0xFFFF thay vi tran so (344630) */
+#define M10(m) ((m) / 10 > 0xFFFF ? 0xFFFF : (m) / 10)
+/* v14: su kien Bluetooth tu luong BT -> hang doi nho, vml_task ghi log (khong ghi flash trong callback BT) */
+static volatile uint32_t s_btq[16];
+static volatile uint8_t s_btq_w, s_btq_r;
+static void bt_ev(uint8_t code, uint8_t d1, uint8_t d2)
+{
+    uint8_t w = s_btq_w;
+    if ((uint8_t)(w + 1 - s_btq_r) > 16) return;
+    s_btq[w % 16] = code | d1 << 8 | d2 << 16;
+    s_btq_w = w + 1;
+}
+static volatile int s_acl_try;               /* v14: so lan dien thoai noi ACL ma chua mo SPP (tu luc ngat) */
+static volatile int64_t s_acl_first;
+static volatile int s_auth_fail_n;
 
 /* ---------- anh ---------- */
 static uint16_t *s_work;                     /* RGB565 60x60 vua giai ma */
@@ -197,7 +213,7 @@ static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
  * (1) "Toc do tiep theo" met (buoc 10 m). Toc do = met giam / thoi gian, cua so 2,5..8 s. */
 typedef struct { int64_t t[8]; int32_t m[8]; int n; } ctr_t;
 static ctr_t s_cd[2];
-static int s_spd = -1;
+static int s_spd = -1, s_spd_src;
 static int64_t s_spd_at, s_cd0_at;
 static uint32_t s_turn_disp;                 /* met re dang hien (tu tru dan theo toc do) */
 static int64_t s_tick_at;
@@ -224,6 +240,7 @@ static void cd_feed(int k, int32_t m, int64_t t)
         int v = (int)((c->m[j] - m) * 3600 / dt);                      /* km/h */
         if (v < 0 || v > 200) return;
         s_spd = v;
+        s_spd_src = k;
         s_spd_at = t;
         ui_set_speed(v);                                              /* goi trong khoa UI */
         return;
@@ -318,7 +335,7 @@ static void on_guidance(const uint8_t *p, size_t size)
     board_ui_lock();
     if (next_limit) {
         ESP_LOGI(TAG, "BIEN tiep %u m", (unsigned)m);
-        log_rec(5, 2, (uint8_t)((m / 10) >> 8), (uint8_t)(m / 10));
+        log_rec(5, 2, (uint8_t)(M10(m) >> 8), (uint8_t)M10(m));
         if (ok_img) memcpy(s_sign_px, s_work, IMG * IMG * 2);
         if (!s_sign || m > s_sign_m + 200) s_sign_min = m;     /* bien moi */
         if (m < s_sign_min) s_sign_min = m;
@@ -331,7 +348,7 @@ static void on_guidance(const uint8_t *p, size_t size)
     } else if (ok_img) {                                     /* v12: moi anh kem nhan (khong phai bien tiep) = chi dan re */
         bool blue = is_arrow();
         ESP_LOGI(TAG, "RE %u m | %s%s", (unsigned)m, label, blue ? "" : " (anh mau)");
-        log_rec(5, 1, (uint8_t)((m / 10) >> 8), (uint8_t)(m / 10));
+        log_rec(5, 1, (uint8_t)(M10(m) >> 8), (uint8_t)M10(m));
         if (strcmp(label, s_street)) {
             log_txt("RE %um %s%s", (unsigned)m, label, blue ? "" : " *");
             img_save(0x40, 0xFE, jpg, len);
@@ -348,7 +365,7 @@ static void on_guidance(const uint8_t *p, size_t size)
         ui_set_nav(true, 3, m > 100000 ? -1 : (int)m, 0, s_street, 0);
     } else if (0) {
         ESP_LOGI(TAG, "CANH BAO %u m | %s", (unsigned)m, label);
-        log_rec(5, 3, (uint8_t)((m / 10) >> 8), (uint8_t)(m / 10));
+        log_rec(5, 3, (uint8_t)(M10(m) >> 8), (uint8_t)M10(m));
         hexlog("anh canh bao", p, size > 512 ? 512 : size);
         memcpy(s_warn_px, s_work, IMG * IMG * 2);
         s_warn = true;
@@ -392,7 +409,17 @@ static void tick_speed(void)                  /* moi vong vml_task: het han toc 
 {
     int64_t t = now_ms(), dt = s_tick_at ? t - s_tick_at : 0;
     s_tick_at = t;
-    if (s_spd >= 0 && t - s_spd_at > 3000) {
+    {                                            /* v14: log toc do moi 5 s hoac doi >= 3 km/h (loai 7) */
+        static int64_t at;
+        static int last = -2;
+        if (t - at >= 5000 || (s_spd >= 0) != (last >= 0) || (s_spd >= 0 && abs(s_spd - last) >= 3)) {
+            if (s_spd != last || t - at >= 5000) log_rec(7, s_spd < 0 ? 255 : (uint8_t)s_spd, s_spd < 0 ? 0 : (uint8_t)(s_spd_src + 1), 0);
+            at = t;
+            last = s_spd;
+        }
+    }
+    /* v14: nguon met bien tiep buoc 10 m: di cham (< 12 km/h) mat > 3 s moi doi -> giu 6 s cho do nhap nhay "--" */
+    if (s_spd >= 0 && t - s_spd_at > (s_spd_src == 1 ? 6000 : 3000)) {
         s_spd = -1;
         board_ui_lock();
         ui_set_speed(-1);                        /* mat toc do: ve giao dien bien to */
@@ -476,15 +503,74 @@ static void reset_all(void)
  *   3 noi VML, 4 ngat, 5 chi dan (d0: 1 re / 2 bien tiep / 3 canh bao, d1d2 = met/10), 0x10 bat HUD (d0d1 = so lan).
  * Lan bat sau: hien tom tat len man (ui_info) de chup; day 3/4 thi xoa sau khi hien. */
 #define LOG_SIZE 0x10000
+#define SEC 0x1000
 static const esp_partition_t *s_log_part;
 static uint32_t s_log_off;
 
+/* v14: log XOAY VONG theo sector 4 KB (truoc: day la dung ghi -> mat log cac chuyen sau).
+ * Luon giu it nhat 1 sector trong phia truoc dau ghi: bat dau ghi vao sector S thi xoa sector S+1.
+ * Tim dau ghi luc bat: sector trong E co sector truoc P co du lieu -> dau ghi = byte 0xFF dau tien trong P (hoac dau E).
+ * Doc: cu nhat = sector co du lieu dau tien sau day sector trong. Ban ghi/chu khong bao gio co byte dau 0xFF. */
+static bool sec_used(uint32_t base, int i)
+{
+    uint8_t c;
+    return esp_partition_read(s_log_part, base + i * SEC, &c, 1) == ESP_OK && c != 0xFF;
+}
+
+/* tra ve vi tri dau ghi (0..size) trong vung [base, base+size); step = 8 (ban ghi) hoac 1 (chu) */
+static uint32_t ring_head(uint32_t base, uint32_t size, int step)
+{
+    int ns = size / SEC, e = -1;
+    for (int i = 0; i < ns; i++)
+        if (!sec_used(base, i) && sec_used(base, (i + ns - 1) % ns)) { e = i; break; }
+    if (e < 0) {
+        if (!sec_used(base, 0)) return 0;                     /* trong het */
+        esp_partition_erase_range(s_log_part, base, SEC);     /* day het (log cu khong xoay vong): bo sector cu nhat */
+        return 0;
+    }
+    int pr = (e + ns - 1) % ns;
+    uint8_t c[64];
+    for (uint32_t o = 0; o < SEC; o += sizeof c) {
+        if (esp_partition_read(s_log_part, base + pr * SEC + o, c, sizeof c) != ESP_OK) break;
+        for (int i = 0; i < (int)sizeof c; i += step)
+            if (c[i] == 0xFF) return pr * SEC + o + i;
+    }
+    return e * SEC;
+}
+
+/* sector cu nhat (dau doc) khi dau ghi o h */
+static uint32_t ring_oldest(uint32_t base, uint32_t size, uint32_t h)
+{
+    int ns = size / SEC, s0 = (h / SEC + 1) % ns;
+    for (int k = 0; k < ns; k++) {
+        int i = (s0 + k) % ns;
+        if (sec_used(base, i)) return i == (int)(h / SEC) ? h - h % SEC : i * SEC;
+    }
+    return h - h % SEC;
+}
+
+/* ghi n byte vao vong tai *off, xoa sector ke tiep moi khi buoc vao sector moi */
+static bool ring_put(uint32_t base, uint32_t size, uint32_t *off, const void *d, size_t n)
+{
+    const uint8_t *p = d;
+    while (n) {
+        if (*off % SEC == 0) esp_partition_erase_range(s_log_part, base + (*off + SEC) % size, SEC);
+        size_t k = SEC - *off % SEC;
+        if (k > n) k = n;
+        if (esp_partition_write(s_log_part, base + *off, p, k) != ESP_OK) return false;
+        *off = (*off + k) % size;
+        p += k;
+        n -= k;
+    }
+    return true;
+}
+
 static void log_rec(uint8_t type, uint8_t a, uint8_t b, uint8_t c)
 {
-    if (!s_log_part || s_log_off + 8 > LOG_SIZE) return;
+    if (!s_log_part) return;
     uint32_t t = (uint32_t)(esp_timer_get_time() / 1000000);
     uint8_t r[8] = {type, (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t, a, b, c, 0};
-    if (esp_partition_write(s_log_part, s_log_off, r, 8) == ESP_OK) s_log_off += 8;
+    ring_put(0, LOG_SIZE, &s_log_off, r, 8);
 }
 
 /* v10: vung chu 64 KB ngay sau vung ban ghi: moi dong "giay noi-dung\n" (nhan canh bao / camera / tram thu phi, goi la) */
@@ -503,48 +589,51 @@ static void log_txt(const char *fmt, ...)
     va_end(ap);
     if (o > (int)sizeof b - 2) o = sizeof b - 2;
     b[o++] = '\n';
-    if (s_txt_off + o > TXT_SIZE) return;
-    if (esp_partition_write(s_log_part, LOG_SIZE + s_txt_off, b, o) == ESP_OK) { s_txt_off += o; ++s_txt_lines; }
+    if (ring_put(LOG_SIZE, TXT_SIZE, &s_txt_off, b, o)) ++s_txt_lines;
 }
 
-/* Doc vung chu: tim cuoi (byte 0xFF dau tien), dem dong, lay toi da 4 dong cuoi. Vung con rac (firmware cu) -> xoa. */
+/* Doc vung chu (vong): tim dau ghi, dem dong, lay toi da 4 dong cuoi. */
 static void txt_scan(char *tail, size_t tn)
 {
-    uint8_t c[256];
-    uint32_t off = 0;
-    int lines = 0;
-    bool bad = false, end = false;
-    char ring[4][64];
-    int k = 0, col = 0;
-    for (; off < TXT_SIZE && !end; off += sizeof c) {
-        if (esp_partition_read(s_log_part, LOG_SIZE + off, c, sizeof c) != ESP_OK) break;
-        for (size_t i = 0; i < sizeof c; i++) {
-            if (c[i] == 0xFF) { off += i; end = true; break; }
-            if (off + i == 0 && (c[i] < '0' || c[i] > '9')) { bad = true; end = true; break; }
-            if (c[i] == '\n') { ring[k % 4][col < 63 ? col : 63] = 0; ++k; ++lines; col = 0; continue; }
-            if (col < 63) ring[k % 4][col] = (char)c[i];
-            ++col;
-        }
-        if (end) break;
-    }
-    if (bad) {
-        esp_partition_erase_range(s_log_part, LOG_SIZE, TXT_SIZE);
-        off = 0; lines = 0; k = 0;
-    }
-    if (off > TXT_SIZE) off = TXT_SIZE;
-    s_txt_off = off;
-    s_txt_lines = lines;
     tail[0] = 0;
+    s_txt_lines = 0;
+    s_txt_off = ring_head(LOG_SIZE, TXT_SIZE, 1);
+    uint32_t o0 = ring_oldest(LOG_SIZE, TXT_SIZE, s_txt_off);
+    uint32_t len = (s_txt_off + TXT_SIZE - o0) % TXT_SIZE;
+    if (!len && s_txt_off != o0) len = TXT_SIZE;
+    uint8_t c[256];
+    int lines = 0;
+    for (uint32_t i = 0; i < len; i += sizeof c) {            /* o0 chia het 4 KB -> khuc 256 byte khong vat qua cuoi vung */
+        uint32_t k = len - i < sizeof c ? len - i : sizeof c;
+        if (esp_partition_read(s_log_part, LOG_SIZE + (o0 + i) % TXT_SIZE, c, k) != ESP_OK) break;
+        for (uint32_t j = 0; j < k; j++) lines += c[j] == '\n';
+    }
+    s_txt_lines = lines;
     if (!lines) return;
+    /* 4 dong cuoi: doc 240 byte truoc dau ghi */
+    char t[241];
+    uint32_t n = len < 240 ? len : 240;
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t ch;
+        esp_partition_read(s_log_part, LOG_SIZE + (s_txt_off + TXT_SIZE - n + i) % TXT_SIZE, &ch, 1);
+        t[i] = (char)ch;
+    }
+    t[n] = 0;
+    char *l[5];
+    int nl = 0;
+    char *q = t;
+    if (n == 240) { char *z = strchr(t, '\n'); q = z ? z + 1 : t; }
+    for (char *z; (z = strchr(q, '\n')); q = z + 1) { *z = 0; l[nl % 5] = q; ++nl; }
     int o = snprintf(tail, tn, "\nChữ: %d dòng, cuối:", lines);
-    for (int i = k > 4 ? k - 4 : 0; i < k && o < (int)tn - 4; i++) {
-        /* bo 3 byte UTF-8 dang do o cuoi neu cat ngang ky tu */
-        char *l = ring[i % 4];
-        size_t L = strlen(l);
-        while (L && ((unsigned char)l[L - 1] & 0xC0) == 0x80) --L;
-        if (L && (unsigned char)l[L - 1] >= 0xC0) --L;
-        l[L] = 0;
-        o += snprintf(tail + o, tn - o, "\n %s", l);
+    for (int i = nl > 4 ? nl - 4 : 0; i < nl && o < (int)tn - 4; i++) {
+        char *s1 = l[i % 5];
+        size_t L = strlen(s1);
+        if (L > 60) {                                      /* cat 60 byte, bo ky tu UTF-8 dang do */
+            L = 60;
+            while (L && ((unsigned char)s1[L] & 0xC0) == 0x80) --L;
+            s1[L] = 0;
+        }
+        o += snprintf(tail + o, tn - o, "\n %s", s1);
     }
 }
 
@@ -608,9 +697,11 @@ static void log_start(void)
     int k25 = 0, kl = 0, lastlim = -1;
     bool seen[256] = {0};
     int distinct = 0;
-    for (; off + 8 <= LOG_SIZE; off += 8) {
-        if (esp_partition_read(s_log_part, off, r, 8) != ESP_OK) break;
-        if (r[0] == 0xFF) break;
+    uint32_t head = ring_head(0, LOG_SIZE, 8), o0 = ring_oldest(0, LOG_SIZE, head);
+    uint32_t nrec = ((head + LOG_SIZE - o0) % LOG_SIZE) / 8;
+    for (uint32_t ri = 0; ri < nrec; ri++, off += 8) {
+        if (esp_partition_read(s_log_part, (o0 + ri * 8) % LOG_SIZE, r, 8) != ESP_OK) break;
+        if (r[0] == 0xFF) continue;
         switch (r[0]) {
         case 1:
             ++n25;
@@ -625,12 +716,13 @@ static void log_start(void)
         case 3: ++nc; break;
         case 4: ++nd; break;
         case 5: ++ng; break;
+        case 6: case 7: case 8: break;               /* v14: Bluetooth / toc do / so goi moi phut */
         case 0x10: ++boots; break;
         default: ++nbad; break;
         }
         if (nbad) break;
     }
-    s_log_off = off;
+    s_log_off = head;
     char tail[330];
     img_scan();
     if (!nbad) txt_scan(tail, sizeof tail);
@@ -661,7 +753,7 @@ static void log_start(void)
             o += snprintf(t + o, 1100 - o, "Gói biển 29B: %u lần, biển:", (unsigned)n29);
             for (int i = 0; i < kl && o < 1040; i++) o += snprintf(t + o, 1100 - o, " %d", lim[i]);
             o += snprintf(t + o, 1100 - o, "\nChỉ dẫn: %u  Nối: %u  Ngắt: %u%s", (unsigned)ng, (unsigned)nc, (unsigned)nd,
-                     off + 8 > LOG_SIZE || s_txt_off + 200 > TXT_SIZE ? "\nLOG ĐẦY: giữ lâu để xoá" : "\nGiữ lâu để xoá log");
+                     "\nLog xoay vòng (giữ ~2-3 chuyến gần nhất)");
             snprintf(t + o, 1500 - o, "%s", tail);
             ESP_LOGI(TAG, "%s", t);
             board_ui_lock();
@@ -797,6 +889,86 @@ static void feed(uint8_t v)
     s_used = s_expect = 0;
 }
 
+/* ---------- v14: canh ket noi ----------
+ * 29/11: dien thoai vao Android Auto -> VML mat ket noi, noi lai rat kho (phai rut dien HUD nhieu lan). */
+#define IDLE_KICK_MS 60000                  /* dang noi ma 60 s khong nhan byte nao (binh thuong co nhip 02FF ~4 s) -> HUD tu ngat */
+static RTC_NOINIT_ATTR uint32_t s_autorst; /* so lan tu khoi dong lai lien tiep ma chua noi duoc (toi da 2) */
+static volatile bool s_restart_req;
+static const char *const BT_NAME[] = {"", "ghep doi OK", "ghep doi LOI ma", "ACL noi, stat", "ACL ngat, ly do", "SPP mo", "",
+                                      "SPP dong, status", "HUD tu ngat (VML im 60 s)", "khoi dong lai (giu o VML)",
+                                      "tu khoi dong lai (dien thoai cham 3 lan khong mo SPP)"};
+
+void ui_src_long_press(void)                 /* luong LVGL: chi dat co, vml_task lam */
+{
+    s_restart_req = true;
+    ui_toast("Khởi động lại Bluetooth HUD...");
+}
+
+static void hud_restart(uint8_t why)
+{
+    bt_ev(why, 0, 0);
+    while (s_btq_r != s_btq_w) {
+        uint32_t e = s_btq[s_btq_r % 16];
+        s_btq_r++;
+        log_rec(6, e & 0xFF, e >> 8 & 0xFF, e >> 16 & 0xFF);
+    }
+    vTaskDelay(pdMS_TO_TICKS(1200));
+    esp_restart();
+}
+
+static void bt_watch(void)
+{
+    int64_t t = now_ms();
+    while (s_btq_r != s_btq_w) {                 /* su kien BT -> log */
+        uint32_t e = s_btq[s_btq_r % 16];
+        s_btq_r++;
+        uint8_t c = e & 0xFF, d1 = e >> 8 & 0xFF;
+        log_rec(6, c, d1, e >> 16 & 0xFF);
+        if (c < sizeof BT_NAME / sizeof BT_NAME[0]) {
+            if (c == 2 || c == 3 || c == 4 || c == 7) log_txt("BT %s %u", BT_NAME[c], d1);
+            else log_txt("BT %s", BT_NAME[c]);
+        }
+    }
+    static bool kicked;
+    if (!s_handle) kicked = false;
+    if (s_handle && !kicked && t - s_last_rx > IDLE_KICK_MS) {
+        kicked = true;
+        bt_ev(8, 0, 0);
+        esp_spp_disconnect(s_handle);
+        board_ui_lock();
+        ui_toast("VML im 60 giây: HUD ngắt để app nối lại");
+        board_ui_unlock();
+    }
+    static int64_t scan_at;
+    if (!s_handle && t - scan_at > 10000) {      /* chua noi: 10 s bat lai cho tim thay/cho noi mot lan */
+        scan_at = t;
+        esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+    }
+    if (s_restart_req) {
+        s_restart_req = false;
+        hud_restart(9);
+    }
+    if (!s_handle && s_acl_try >= 3 && !s_auth_fail_n && t - s_acl_first < 180000) {
+        if (s_autorst > 100) s_autorst = 0;      /* RTC chua khoi tao (cap dien lan dau) */
+        s_acl_try = 0;
+        if (s_autorst < 2) {
+            ++s_autorst;
+            board_ui_lock();
+            ui_toast("Bluetooth HUD kẹt: tự khởi động lại");
+            board_ui_unlock();
+            hud_restart(10);
+        }
+    }
+    static int64_t min_at;
+    static int a0, b0, c0;
+    if (t - min_at >= 60000) {                   /* so goi moi phut (loai 8): biet VML im han hay chi treo dan duong */
+        min_at = t;
+        int a = s_n0101 - a0, b = s_n40fe - b0, c = s_n02ff - c0;
+        a0 = s_n0101; b0 = s_n40fe; c0 = s_n02ff;
+        if (s_handle || a || b || c) log_rec(8, a > 255 ? 255 : a, b > 255 ? 255 : b, c > 255 ? 255 : c);
+    }
+}
+
 static void vml_task(void *arg)
 {
     uint8_t buf[256];
@@ -811,6 +983,8 @@ static void vml_task(void *arg)
             log_rec(3, 0, 0, 0);
             s_used = s_expect = 0;
             s_lost_at = 0;
+            s_last_rx = now_ms();                  /* v14: moc cho bo canh "VML im" */
+            s_autorst = 0;
             s_last_lim = -1;                       /* noi lai: neu VML gui lai bien hien tai thi ve lai (khong xoa bien cu) */
             board_ui_lock();
             ui_set_phone(true);
@@ -856,6 +1030,7 @@ static void vml_task(void *arg)
             s_lost_at = 0;
             reset_all();
         }
+        bt_watch();
         if (s_auth_fail) {
             s_auth_fail = false;
             board_ui_lock();
@@ -883,13 +1058,28 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
     case ESP_BT_GAP_AUTH_CMPL_EVT:
         if (p->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS) {
             ESP_LOGI(TAG, "ghep doi xong: %s", (const char *)p->auth_cmpl.device_name);
+            s_auth_fail_n = 0;
+            bt_ev(1, 0, 0);
         } else {
-            /* Dien thoai con khoa ghep doi cu (ban test Arduino / nap lai) ma HUD khong co -> noi roi ngat lien tuc.
-             * Xoa khoa ben HUD va bao nguoi dung xoa ghep doi tren dien thoai. */
-            ESP_LOGW(TAG, "ghep doi loi (ma %d): xoa khoa cu", p->auth_cmpl.stat);
-            esp_bt_gap_remove_bond_device(p->auth_cmpl.bda);
-            s_auth_fail = true;
+            /* v14: KHONG xoa khoa ben HUD nua. Truoc day loi thoang qua (dien thoai ban Android Auto, het gio) cung xoa khoa
+             * -> dien thoai van giu khoa cu -> lan nao cung loi -> noi/ngat lien tuc cho toi khi bo ghep doi tren dien thoai.
+             * Xoa khoa HUD khong giup gi: dien thoai bo ghep doi thi tu ghep lai (Just Works) va ghi de khoa. */
+            ESP_LOGW(TAG, "ghep doi loi (ma %d)", p->auth_cmpl.stat);
+            bt_ev(2, (uint8_t)p->auth_cmpl.stat, 0);
+            if (++s_auth_fail_n >= 2) s_auth_fail = true;          /* 2 lan lien tiep moi bao bo ghep doi */
         }
+        break;
+    case ESP_BT_GAP_ACL_CONN_CMPL_STAT_EVT:            /* v14: dien thoai cham toi HUD (truoc khi mo SPP) */
+        bt_ev(3, (uint8_t)p->acl_conn_cmpl_stat.stat, 0);
+        if (p->acl_conn_cmpl_stat.stat == ESP_BT_STATUS_SUCCESS && !s_handle) {
+            int64_t t = esp_timer_get_time() / 1000;
+            if (!s_acl_try || t - s_acl_first > 180000) { s_acl_try = 0; s_acl_first = t; }
+            ++s_acl_try;
+        }
+        break;
+    case ESP_BT_GAP_ACL_DISCONN_CMPL_STAT_EVT:
+        bt_ev(4, (uint8_t)p->acl_disconn_cmpl_stat.reason, 0);
+        if (!s_handle) esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
         break;
     default:
         break;
@@ -910,6 +1100,8 @@ static void spp_cb(esp_spp_cb_event_t ev, esp_spp_cb_param_t *p)
         break;
     case ESP_SPP_SRV_OPEN_EVT:
         s_handle = p->srv_open.handle;
+        s_acl_try = 0;
+        bt_ev(5, 0, 0);
         s_state = 2;
         s_open_evt = true;
         xStreamBufferReset(s_rx);
@@ -919,6 +1111,9 @@ static void spp_cb(esp_spp_cb_event_t ev, esp_spp_cb_param_t *p)
         s_handle = 0;
         s_state = 1;
         s_close_evt = true;
+        bt_ev(7, (uint8_t)p->close.status, 0);
+        /* v14: ngat xong bat lai cho tim thay + cho noi (1 ket noi ACL: co luc controller khong tu quet lai) */
+        esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
         ESP_LOGI(TAG, "VietMap Live ngat (status %d)", p->close.status);
         break;
     case ESP_SPP_DATA_IND_EVT:

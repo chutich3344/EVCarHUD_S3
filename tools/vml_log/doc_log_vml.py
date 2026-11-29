@@ -10,13 +10,41 @@ Log nam o 64 KB dau khe firmware KHONG chay (thuong ota_1 = 0x200000; neu chay o
 Script doc ca hai, khe nao co ban ghi hop le thi giai ma. Doc flash KHONG xoa log, HUD van chay binh thuong sau khi rut cap.
 Ban ghi 8 byte: [loai][giay 24 bit][d0 d1 d2][0]
   1 goi 0101 ngan (25 byte, 3 byte du lieu "86 A0 xx")   2 goi 0101 29 byte (byte 14, 15, 20 = bien hien tai)
-  3 VML noi   4 VML ngat   5 chi dan (d0: 1 re / 2 bien tiep / 3 canh bao, d1d2 = met/10)   0x10 bat HUD
+  3 VML noi   4 VML ngat   5 chi dan (d0: 1 re / 2 bien tiep / 3 canh bao, d1d2 = met/10, 0xFFFF = khong co)   0x10 bat HUD
+  v14: 6 Bluetooth (d0 = su kien, d1 = ma)   7 toc do (d0 km/h, 255 = chua do; d1 nguon 1 = byte 14-15, 2 = met bien tiep)
+       8 so goi trong 1 phut (d0 = 0101, d1 = 40FE, d2 = 02FF nhip tim)
+  v14: ban ghi va chu XOAY VONG theo sector 4 KB (luon co 1 sector trong truoc dau ghi) -> script sap lai tu cu den moi.
 """
 import datetime, os, subprocess, sys, tempfile
 
 SLOTS = {"ota_1": 0x200000, "ota_0": 0x10000}
 SIZE = 0x30000            # 64 KB ban ghi + 64 KB chu (v10) + 64 KB anh mau (v12)
-NAMES = {1: "goi_ngan", 2: "bien_29B", 3: "NOI", 4: "NGAT", 5: "chi_dan", 0x10: "BAT_HUD"}
+NAMES = {1: "goi_ngan", 2: "bien_29B", 3: "NOI", 4: "NGAT", 5: "chi_dan", 6: "BT", 7: "TOC_DO", 8: "GOI/PHUT",
+         0x10: "BAT_HUD"}
+BT = {1: "ghep doi OK", 2: "ghep doi LOI ma", 3: "ACL noi stat", 4: "ACL ngat ly do", 5: "SPP mo", 7: "SPP dong status",
+      8: "HUD tu ngat (VML im 60 s)", 9: "khoi dong lai (giu o VML)", 10: "TU khoi dong lai (Bluetooth ket)"}
+SEC = 0x1000
+
+
+def ring(area, rec):
+    """Sap vung vong (64 KB) tu cu den moi. rec=True: ban ghi 8 byte; False: chu."""
+    ns = len(area) // SEC
+    used = [area[i * SEC] != 0xFF for i in range(ns)]
+    if not any(used):
+        return b""
+    if all(used):                      # log cu (truoc v14) khong xoay vong: doc tu dau
+        return area
+    e = next((i for i in range(ns) if not used[i] and used[(i - 1) % ns]), None)
+    out = b""
+    for k in range(ns):
+        i = (e + k) % ns
+        if used[i]:
+            out += area[i * SEC:(i + 1) * SEC]
+    if rec:                            # bo o trong (0xFF) trong sector dang ghi
+        out = b"".join(out[o:o + 8] for o in range(0, len(out), 8) if out[o] != 0xFF)
+    else:
+        out = out.replace(b"\xff", b"")
+    return out
 GUIDE = {1: "re", 2: "bien_tiep", 3: "canh_bao"}
 
 
@@ -32,7 +60,7 @@ def decode(data):
     rows, bad = [], 0
     for off in range(0, len(data), 8):
         r = data[off:off + 8]
-        if r[0] == 0xFF:
+        if len(r) < 8 or r[0] == 0xFF:
             break
         if r[0] not in NAMES:
             bad += 1
@@ -45,9 +73,16 @@ def decode(data):
         elif r[0] == 2:
             info = f"b14={d[0]} b15={d[1]} BIEN={d[2]}"
         elif r[0] == 5:
-            info = f"{GUIDE.get(d[0], d[0])} {(d[1] << 8 | d[2]) * 10} m"
+            m = d[1] << 8 | d[2]
+            info = f"{GUIDE.get(d[0], d[0])} " + ("khong co" if m == 0xFFFF else f"{m * 10} m")
+        elif r[0] == 6:
+            info = f"{BT.get(d[0], d[0])}" + (f" {d[1]} (0x{d[1]:02X})" if d[0] in (2, 3, 4, 7) else "")
+        elif r[0] == 7:
+            info = "chua do" if d[0] == 255 else f"{d[0]} km/h (nguon {'byte 14-15' if d[1] == 1 else 'met bien tiep'})"
+        elif r[0] == 8:
+            info = f"0101={d[0]} 40FE={d[1]} nhip_tim={d[2]}" + ("  <- VML IM" if not d[2] else "")
         elif r[0] == 0x10:
-            info = f"lan bat {d[0] << 8 | d[1]}"
+            info = f"=== LAN BAT {d[0] << 8 | d[1]} ==="
         else:
             info = ""
         rows.append(f"{sec:8d}s  {t:9s} {info}")
@@ -63,9 +98,9 @@ def main():
         print(f"== Doc {name} ({hex(addr)}) ...")
         read_flash(port, addr, f)
         raw = open(f, "rb").read()
-        rows, bad = decode(raw[:0x10000])
-        txt = raw[0x10000:].split(b"\xff", 1)[0]
-        if txt[:1].isdigit():
+        rows, bad = decode(ring(raw[:0x10000], True))
+        txt = ring(raw[0x10000:0x20000], False)
+        if txt:
             rows.append("")
             rows.append("---- CHU (giay noi-dung): CB canh bao/camera/tram, RE re, CHU chu, LA goi la ----")
             rows += txt.decode("utf-8", "replace").splitlines()

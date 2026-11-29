@@ -625,6 +625,7 @@ void ui_toast(const char *text)
 static lv_obj_t *info_box;
 static void info_close(lv_timer_t *t) { (void)t; if (info_box) { lv_obj_delete(info_box); info_box = NULL; } }   /* timer 1 lan: LVGL tu xoa */
 void __attribute__((weak)) ui_info_long_press(void) {}
+void __attribute__((weak)) ui_src_long_press(void) {}
 static void info_long(lv_event_t *e) { (void)e; ui_info_long_press(); }
 static void info_click(lv_event_t *e) { (void)e; if (info_box) { lv_obj_delete_async(info_box); info_box = NULL; } }
 void ui_info(const char *text, int ms)
