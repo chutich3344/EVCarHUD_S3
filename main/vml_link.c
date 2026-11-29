@@ -686,8 +686,25 @@ static const uint8_t MAGIC[4] = {0xA5, 0x5A, 0x37, 0xC3};
 static uint8_t *s_pkt;
 static size_t s_used, s_expect;
 
+static int64_t s_session_at, s_frame_at, s_report_at;
+static bool s_rx_quiet;
+static unsigned s_frames_min;
+static int s_report_0101, s_report_40fe, s_report_02ff, s_report_drop;
+
+static void report_link(const char *event, int64_t elapsed_ms)
+{
+    ESP_LOGI(TAG, "LINK %s %lld ms", event, (long long)elapsed_ms);
+    log_txt("LINK %s %lld ms", event, (long long)elapsed_ms);
+}
+
 static void on_frame(const uint8_t *p, size_t n)
 {
+    const int64_t t = now_ms();
+    if (s_session_at && !s_frame_at) report_link("FIRST_FRAME", t - s_session_at);
+    if (s_rx_quiet) report_link("RX_RESUMED", t - (s_frame_at ? s_frame_at : s_session_at));
+    s_rx_quiet = false;
+    s_frame_at = t;
+    ++s_frames_min;
     if (n == 22 && p[12] == 0x0E && p[13] == 0x00) {
         if (s_handle) esp_spp_write(s_handle, sizeof H1V_INFO - 1, (uint8_t *)H1V_INFO);
         ESP_LOGI(TAG, "app hoi thong tin -> tra loi H1V");
@@ -809,6 +826,15 @@ static void vml_task(void *arg)
         if (s_open_evt) {
             s_open_evt = false;
             log_rec(3, 0, 0, 0);
+            s_session_at = s_report_at = now_ms();
+            s_frame_at = 0;
+            s_rx_quiet = false;
+            s_frames_min = 0;
+            s_report_0101 = s_n0101;
+            s_report_40fe = s_n40fe;
+            s_report_02ff = s_n02ff;
+            s_report_drop = s_drop;
+            report_link("OPEN", 0);
             s_used = s_expect = 0;
             s_lost_at = 0;
             s_last_lim = -1;                       /* noi lai: neu VML gui lai bien hien tai thi ve lai (khong xoa bien cu) */
@@ -838,6 +864,9 @@ static void vml_task(void *arg)
         if (s_close_evt) {                         /* chua xoa: VML thuong noi lai ngay, chi dan cu van dung */
             s_close_evt = false;
             log_rec(4, 0, 0, 0);
+            report_link("CLOSE", s_session_at ? now_ms() - s_session_at : 0);
+            s_session_at = s_frame_at = 0;
+            s_rx_quiet = false;
             s_lost_at = now_ms();
             board_ui_lock();
             ui_set_phone(false);
@@ -863,6 +892,29 @@ static void vml_task(void *arg)
             board_ui_unlock();
         }
         for (size_t i = 0; i < n; i++) feed(buf[i]);
+        if (s_handle && s_session_at) {
+            const int64_t t = now_ms();
+            const int64_t idle = t - (s_frame_at ? s_frame_at : s_session_at);
+            if (idle >= 60000 && !s_rx_quiet) {
+                s_rx_quiet = true;
+                report_link("RX_QUIET", idle);
+            }
+            if (t - s_report_at >= 60000) {
+                const int dropped = s_drop;
+                char summary[120];
+                snprintf(summary, sizeof summary, "LINK 60s frames=%u 0101=%d 40FE=%d beat=%d drop=%d",
+                         s_frames_min, s_n0101 - s_report_0101, s_n40fe - s_report_40fe,
+                         s_n02ff - s_report_02ff, dropped - s_report_drop);
+                ESP_LOGI(TAG, "%s", summary);
+                log_txt("%s", summary);
+                s_report_at = t;
+                s_frames_min = 0;
+                s_report_0101 = s_n0101;
+                s_report_40fe = s_n40fe;
+                s_report_02ff = s_n02ff;
+                s_report_drop = dropped;
+            }
+        }
         tick_speed();
         expire();
     }
