@@ -228,15 +228,8 @@ static bool lane_seen;
 static bool lane_live(void) { return lane_seen && lv_tick_elaps(lane_tick) < LANE_STALE_MS; }
 static void watch_cb(lv_timer_t *t);
 
-static bool lane_only;
-void hlp_dash_lane_speed_only(bool on) { lane_only = on; }
-
 void hlp_dash_lane(int kmh)
 {
-    if (lane_only) {                                 /* VML giu HUD: chi lay toc do, khong dung tin hieu cua HLP */
-        ui_set_speed(kmh);
-        return;
-    }
     lane_seen = true;
     lane_tick = lv_tick_get();
     bool waze_fresh = have_state && lv_tick_elaps(last_state_tick) < 3000;

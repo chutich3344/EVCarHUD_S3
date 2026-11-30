@@ -63,10 +63,6 @@ void ui_set_hint(const char *text);
  * Anh do vml_link.c giai tu JPEG 60x60. NULL = dung hinh mac dinh. Doi noi dung anh: truyen con tro khac (2 bo dem luan phien). */
 void ui_set_nav_icon(const lv_image_dsc_t *img);       /* mui ten re (A8, to theo mau chu) thay arrow_for_turn */
 void ui_set_vml_debug(const char *t);               /* VML thu: chuoi do o dong tren (rong = an) */
-void ui_src_click(void);                             /* 30/11 ban gop: cham o nguon = doi app giu HUD (weak) */
-void ui_set_gps_mod(int state, int sats);                    /* 30/11: o GPS thanh tren: 0 khong co module, 1 chua fix, 2 da fix */
-void ui_set_links(unsigned mask, int owner, bool manual);   /* 30/11: app dang noi (bit UI_SRC_*), app giu HUD, chon tay */
-void ui_set_speed_gps(int kmh);                      /* 30/11: toc do module GPS (uu tien: 3 s sau do bo qua ui_set_speed) */
 void ui_src_long_press(void);                       /* v14: giu ~2,5 s o nguon (VML) goc tren phai (weak, ban VML: khoi dong lai HUD/Bluetooth) */
 void ui_info_long_press(void);                      /* goi khi giu lau tren bang ui_info (weak, ban VML: xoa log) */
 void ui_set_alert_text(const char *t);               /* VML: chu kem canh bao, hien o the canh bao khi khong dan duong */

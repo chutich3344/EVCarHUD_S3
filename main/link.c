@@ -2,7 +2,6 @@
 #include "board.h"
 #include "dashboard_hlp.h"
 #include "esp_log.h"
-#include "sdkconfig.h"
 
 static const char *TAG = "link";
 static const char *const NAME[LINK_N] = {"Wi-Fi", "Bluetooth"};
@@ -46,9 +45,7 @@ void link_down(int id)
     s_up[id] = false;
     s_tx[id] = NULL;
     if (s_active == id) {
-#if !CONFIG_EVCARHUD_VML
-        hlp_dash_on_disconnect();                      /* ban gop: src_arb.c lo xoa man khi Waze dang giu HUD */
-#endif
+        hlp_dash_on_disconnect();
         s_active = -1;
         for (int k = 0; k < LINK_N; k++) {
             if (s_up[k]) {                             /* duong kia van noi: chuyen sang */

@@ -13,7 +13,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
-#include "crash.h"
 
 #if CONFIG_EVCARHUD_VML
 #include "vml_link.h"
@@ -166,19 +165,6 @@ static void splash(void)
     const esp_app_desc_t *ad = esp_app_get_description();
     board_ui_lock();
     lv_screen_load(ui_splash_create(ad ? ad->version : "", SOURCE()));
-    char cr[300];
-    if (crash_text(cr, sizeof cr)) {                         /* 30/11: loi lan truoc hien ngay tren man chao (ke ca khi treo o day) */
-        lv_obj_t *l = lv_label_create(lv_layer_sys());              /* tren ca bang LOG VML */
-        lv_obj_set_width(l, 310);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_font(l, &ui_font_sm12, 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(0xFFD400), 0);
-        lv_obj_set_style_bg_color(l, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(l, LV_OPA_80, 0);
-        lv_label_set_text(l, cr);
-        lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 2);
-        lv_obj_delete_delayed(l, 20000);
-    }
     board_ui_unlock();
     board_set_backlight(CONFIG_EVCARHUD_BL_DAY);
     vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
@@ -207,8 +193,6 @@ static void light_task(void *arg)                            /* quang tro: Tu do
 
 void app_main(void)
 {
-    crash_boot();                                            /* 30/11: doc ban ghi loi lan sap truoc (neu co) */
-    crash_stage(1);
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -216,14 +200,10 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    crash_stage(2);
     if (!board_display_init()) {
         ESP_LOGE(TAG, "khong khoi tao duoc man hinh");
         return;
     }
-#if CONFIG_EVCARHUD_VML
-    crash_watch_start();                                     /* 30/11: canh treo (man hinh dung / khoi dong qua lau) */
-#endif
     color_test();
     splash();
 
@@ -289,7 +269,6 @@ void app_main(void)
         }
     }
     board_ui_unlock();
-    crash_stage(3);
 
     buttons_start();
     ota_start();                                             /* cap nhat firmware qua app: xac nhan ban moi */
@@ -303,5 +282,4 @@ void app_main(void)
 #endif
     ESP_LOGI(TAG, "EVCarHUD chay (%s). RAM trong con %u byte", demo ? "trinh dien" : "Bluetooth",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-    crash_stage(20);                                         /* khoi dong xong (crash.c: qua 40 s chua toi day = treo) */
 }

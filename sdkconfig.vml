@@ -17,6 +17,3 @@ CONFIG_BT_ACL_CONNECTIONS=1
 # o 48 KB het cho -> LVGL treo -> HUD khoi dong lai giua luc dan duong (27/11).
 CONFIG_LV_USE_BUILTIN_MALLOC=n
 CONFIG_LV_USE_CLIB_MALLOC=y
-# 30/11: ban VML rieng (khong BLE) de thu GPS; ban gop VML + Waze/GOFA: them sdkconfig.gop
-# (idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.vml;sdkconfig.gop" build)
-CONFIG_BT_STACK_NO_LOG=y
