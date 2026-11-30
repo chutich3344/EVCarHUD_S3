@@ -1363,6 +1363,21 @@ static void spp_cb(esp_spp_cb_event_t ev, esp_spp_cb_param_t *p)
 
 int vml_link_state(void) { return s_state; }
 
+#if CONFIG_EVCARHUD_SDLOG
+static void sd_boot(void *arg)                    /* 30/11: gan the nho tre 20 s: neu the gay treo thi HUD da chay duoc truoc */
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(20000));
+    crash_stage(30);
+    bool ok = sdlog_start();
+    crash_stage(ok ? 31 : 32);
+    board_ui_lock();
+    ui_toast(ok ? "Thẻ nhớ: đang ghi log" : "Không đọc được thẻ nhớ");
+    board_ui_unlock();
+    vTaskDelete(NULL);
+}
+#endif
+
 void vml_link_start(void)
 {
     s_pkt = heap_caps_malloc(PKT_MAX, MALLOC_CAP_8BIT);
@@ -1394,7 +1409,7 @@ void vml_link_start(void)
     int bad = crash_bad_boots();                  /* 30/11: sap lien tiep -> che do an toan (tat bot phan moi) */
     crash_stage(10);
 #if CONFIG_EVCARHUD_SDLOG
-    if (bad < 3) sdlog_start();                   /* the nho (cam ung bit-bang nhuong SPI3) */
+    if (bad < 3) xTaskCreate(sd_boot, "sd_boot", 4096, NULL, 2, NULL);   /* the nho: gan sau 20 s (tach loi treo) */
 #endif
     {
         const esp_app_desc_t *ad = esp_app_get_description();

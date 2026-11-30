@@ -120,6 +120,7 @@ static void watch_cb(void *arg)
     int64_t up = esp_timer_get_time() / 1000000;
     if (same >= 3) hang("Treo: man hinh dung 15 s");
     if (up >= 40 && s_cr.stage < 20) hang("Treo khi khoi dong");
+    if (s_cr.stage == 30 && up >= 50) hang("Treo khi gan the nho");
 }
 void crash_watch_start(void)
 {

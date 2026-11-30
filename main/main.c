@@ -166,6 +166,19 @@ static void splash(void)
     const esp_app_desc_t *ad = esp_app_get_description();
     board_ui_lock();
     lv_screen_load(ui_splash_create(ad ? ad->version : "", SOURCE()));
+    char cr[300];
+    if (crash_text(cr, sizeof cr)) {                         /* 30/11: loi lan truoc hien ngay tren man chao (ke ca khi treo o day) */
+        lv_obj_t *l = lv_label_create(lv_layer_top());
+        lv_obj_set_width(l, 310);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_font(l, &ui_font_sm12, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(0xFFD400), 0);
+        lv_obj_set_style_bg_color(l, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_80, 0);
+        lv_label_set_text(l, cr);
+        lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 2);
+        lv_obj_delete_delayed(l, 20000);
+    }
     board_ui_unlock();
     board_set_backlight(CONFIG_EVCARHUD_BL_DAY);
     vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
