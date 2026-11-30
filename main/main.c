@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "crash.h"
 
 #if CONFIG_EVCARHUD_VML
 #include "vml_link.h"
@@ -193,6 +194,8 @@ static void light_task(void *arg)                            /* quang tro: Tu do
 
 void app_main(void)
 {
+    crash_boot();                                            /* 30/11: doc ban ghi loi lan sap truoc (neu co) */
+    crash_stage(1);
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -200,6 +203,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
+    crash_stage(2);
     if (!board_display_init()) {
         ESP_LOGE(TAG, "khong khoi tao duoc man hinh");
         return;
@@ -267,8 +271,11 @@ void app_main(void)
             ui_toast(t);
             ESP_LOGW(TAG, "%s", t);
         }
+        char cr[300];
+        if (crash_text(cr, sizeof cr)) ui_info(cr, 20000);     /* 30/11: hien chi tiet loi 20 s (chup anh gui de sua) */
     }
     board_ui_unlock();
+    crash_stage(3);
 
     buttons_start();
     ota_start();                                             /* cap nhat firmware qua app: xac nhan ban moi */

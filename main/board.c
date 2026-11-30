@@ -25,6 +25,10 @@
 #if CONFIG_EVCARHUD_TOUCH
 #include "esp_lcd_touch.h"
 #include "esp_lcd_touch_xpt2046.h"
+#if CONFIG_EVCARHUD_VML
+#include "esp_lcd_panel_io_interface.h"
+#include "esp_rom_sys.h"
+#endif
 #endif
 #if CONFIG_EVCARHUD_LDR
 #include "esp_adc/adc_oneshot.h"
@@ -293,6 +297,62 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     data->point.y = last_y = s_rot ? UI_H - 1 - y : y;
 }
 
+#if CONFIG_EVCARHUD_VML
+/* 30/11 ban 2.8 gop: the nho can bus SPI3 (IO18/23/19/5) ma cam ung cung dang chiem SPI3 (chan khac) -> doc XPT2046
+ * bang bit-bang (giong thu vien XPT2046_Bitbang cua CYD), van qua esp_lcd_touch nen toa do / hieu chinh giu nguyen. */
+static esp_err_t bb_rx(esp_lcd_panel_io_t *io, int cmd, void *param, size_t n)
+{
+    (void)io;
+    uint8_t *d = param;
+    gpio_set_level(CONFIG_EVCARHUD_PIN_TP_CS, 0);
+    esp_rom_delay_us(1);
+    for (int i = 7; i >= 0; i--) {                   /* mode 0: dat bit khi CLK thap, chip doc o suon len */
+        gpio_set_level(CONFIG_EVCARHUD_PIN_TP_MOSI, (cmd >> i) & 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(CONFIG_EVCARHUD_PIN_TP_SCLK, 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(CONFIG_EVCARHUD_PIN_TP_SCLK, 0);
+    }
+    gpio_set_level(CONFIG_EVCARHUD_PIN_TP_MOSI, 0);
+    for (size_t k = 0; k < n; k++) {
+        uint8_t v = 0;
+        for (int i = 0; i < 8; i++) {
+            esp_rom_delay_us(1);
+            gpio_set_level(CONFIG_EVCARHUD_PIN_TP_SCLK, 1);
+            esp_rom_delay_us(1);
+            v = (uint8_t)(v << 1 | gpio_get_level(CONFIG_EVCARHUD_PIN_TP_MISO));
+            gpio_set_level(CONFIG_EVCARHUD_PIN_TP_SCLK, 0);
+        }
+        d[k] = v;
+    }
+    gpio_set_level(CONFIG_EVCARHUD_PIN_TP_CS, 1);
+    return ESP_OK;
+}
+static esp_err_t bb_tx(esp_lcd_panel_io_t *io, int cmd, const void *param, size_t n) { return ESP_OK; }
+static esp_err_t bb_txc(esp_lcd_panel_io_t *io, int cmd, const void *c, size_t n) { return ESP_OK; }
+static esp_err_t bb_del(esp_lcd_panel_io_t *io) { return ESP_OK; }
+static esp_lcd_panel_io_t s_bb_io = {
+    .rx_param = bb_rx,
+    .tx_param = bb_tx,
+    .tx_color = bb_txc,
+    .del = bb_del,
+};
+
+static void touch_init(lv_display_t *disp)
+{
+    gpio_config_t o = {
+        .pin_bit_mask = (1ULL << CONFIG_EVCARHUD_PIN_TP_CS) | (1ULL << CONFIG_EVCARHUD_PIN_TP_MOSI) |
+                        (1ULL << CONFIG_EVCARHUD_PIN_TP_SCLK),
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&o);
+    gpio_config_t in = {.pin_bit_mask = 1ULL << CONFIG_EVCARHUD_PIN_TP_MISO, .mode = GPIO_MODE_INPUT};
+    gpio_config(&in);
+    gpio_set_level(CONFIG_EVCARHUD_PIN_TP_CS, 1);
+    gpio_set_level(CONFIG_EVCARHUD_PIN_TP_SCLK, 0);
+    esp_lcd_panel_io_handle_t io = &s_bb_io;
+    esp_err_t err;
+#else
 static void touch_init(lv_display_t *disp)
 {
     spi_bus_config_t bus = {
@@ -314,6 +374,7 @@ static void touch_init(lv_display_t *disp)
         ESP_LOGW(TAG, "khong tao duoc IO cam ung (%s): bo qua cam ung", esp_err_to_name(err));
         return;
     }
+#endif
     esp_lcd_touch_config_t tc = {
         .x_max = UI_W,
         .y_max = UI_H,

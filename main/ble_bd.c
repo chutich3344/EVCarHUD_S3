@@ -270,6 +270,19 @@ static int gofa_idx(uint16_t h)                /* handle -> ma dac tinh GOFA, 0 
     return 0;
 }
 
+#define CH_LANE 0xFFF1
+#define CH_XA 0xFFF2
+static void q_push(uint16_t ch, const uint8_t *d, size_t n)   /* task BTC: chep goi sang task ble xu ly */
+{
+    static gofa_pkt_t pk;                        /* chi task BTC goi */
+    if (n > sizeof pk.d || !s_gofa_q) return;
+    pk.chr = ch;
+    pk.len = (uint16_t)n;
+    memcpy(pk.d, d, n);
+    if (xQueueSend(s_gofa_q, &pk, 0) != pdTRUE) ESP_LOGW(TAG, "hang doi BLE day, bo goi %04x", ch);
+    wake(EV_GOFA);
+}
+
 /* tra ve ma loi ATT (0 = OK) */
 static esp_gatt_status_t on_write(uint16_t conn, uint16_t h, const uint8_t *d, size_t n)
 {
@@ -286,9 +299,9 @@ static esp_gatt_status_t on_write(uint16_t conn, uint16_t h, const uint8_t *d, s
         wake(on ? EV_UP : EV_DOWN);
         return ESP_GATT_OK;
     }
-    if (h == s_h[S_XA][X_FR]) {
+    if (h == s_h[S_XA][X_FR]) {             /* 30/11: chuyen sang task ble (ngan xep BTC nho, ve UI o day de tran) */
         s_xa_conn = conn;
-        xadas_on_write(d, n);
+        q_push(CH_XA, d, n);
         return ESP_GATT_OK;
     }
     if (h == s_h[S_OTA][O_CTRL] || h == s_h[S_OTA][O_DATA]) {
@@ -297,17 +310,12 @@ static esp_gatt_status_t on_write(uint16_t conn, uint16_t h, const uint8_t *d, s
         return (esp_gatt_status_t)rc;
     }
     if (h == s_h[S_OTA][O_CTRL_CCC]) { s_ota_conn = conn; return ESP_GATT_OK; }
-    if (h == s_h[S_LANE][L_W]) { lane_write(d, n); return ESP_GATT_OK; }
+    if (h == s_h[S_LANE][L_W]) { q_push(CH_LANE, d, n); return ESP_GATT_OK; }
     int g = gofa_idx(h);
     if (g) {
-        static gofa_pkt_t pk;                    /* chi task BTC goi */
-        if (n > sizeof pk.d) return ESP_GATT_INVALID_ATTR_LEN;
+        if (n > 512) return ESP_GATT_INVALID_ATTR_LEN;
         s_gofa_conn = conn;
-        pk.chr = (uint16_t)g;
-        pk.len = (uint16_t)n;
-        memcpy(pk.d, d, n);
-        if (s_gofa_q) xQueueSend(s_gofa_q, &pk, 0);
-        wake(EV_GOFA);
+        q_push((uint16_t)g, d, n);
         return ESP_GATT_OK;
     }
     return ESP_GATT_OK;
@@ -544,6 +552,8 @@ static void ble_task(void *arg)
             board_ui_unlock();
         }
         while (s_gofa_q && xQueueReceive(s_gofa_q, &pk, 0) == pdTRUE) {
+            if (pk.chr == CH_LANE) { lane_write(pk.d, pk.len); continue; }      /* tu khoa UI */
+            if (pk.chr == CH_XA) { xadas_on_write(pk.d, pk.len); continue; }
             board_ui_lock();
             gofa_apply(&pk);
             board_ui_unlock();
@@ -584,7 +594,7 @@ void ble_bd_start(void)
     if (s_task) return;
     s_rx_sb = xStreamBufferCreate(2048, 1);
     s_tx_mb = xMessageBufferCreate(2048);
-    s_gofa_q = xQueueCreate(6, sizeof(gofa_pkt_t));
+    s_gofa_q = xQueueCreate(8, sizeof(gofa_pkt_t));   /* GOFA + LANE + xADAS */
     if (!s_rx_sb || !s_tx_mb || !s_gofa_q) { s_state = -1; ESP_LOGE(TAG, "thieu RAM cho BLE"); return; }
     gofa_setup();
     board_ui_lock();
@@ -592,7 +602,7 @@ void ble_bd_start(void)
     arb_hooks(UI_SRC_GOFA, gofa_gain, gofa_lose);
     board_ui_unlock();
     ota_set_notify(ota_notify);
-    if (xTaskCreate(ble_task, "ble_bd", 4608, NULL, 4, &s_task) != pdPASS) { s_task = NULL; s_state = -1; return; }
+    if (xTaskCreate(ble_task, "ble_bd", 6144, NULL, 4, &s_task) != pdPASS) { s_task = NULL; s_state = -1; return; }
     esp_err_t e = esp_ble_gap_register_callback(gap_cb);
     if (e == ESP_OK) e = esp_ble_gatts_register_callback(gatts_cb);
     if (e == ESP_OK) e = esp_ble_gatts_app_register(0x55);

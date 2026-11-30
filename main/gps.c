@@ -50,30 +50,44 @@ static void sentence(char *l)
     int n = split(l, f, 20);
     if (strlen(f[0]) != 5) return;
     const char *t = f[0] + 2;
+    /* 30/11: tinh toan (atof / double) NGOAI vung khoa, chi chep ket qua trong vung khoa */
+    gps_info_t g;
     portENTER_CRITICAL(&s_mux);
-    s_g.sentences++;
+    g = s_g;
+    portEXIT_CRITICAL(&s_mux);
+    int what = 0;
     if (!strcmp(t, "RMC") && n >= 10) {
-        s_g.fix = f[2][0] == 'A';
+        what = 1;
+        g.fix = f[2][0] == 'A';
         if (strlen(f[1]) >= 6) {
-            s_g.hh = (f[1][0] - '0') * 10 + f[1][1] - '0';
-            s_g.mm = (f[1][2] - '0') * 10 + f[1][3] - '0';
-            s_g.ss = (f[1][4] - '0') * 10 + f[1][5] - '0';
+            g.hh = (f[1][0] - '0') * 10 + f[1][1] - '0';
+            g.mm = (f[1][2] - '0') * 10 + f[1][3] - '0';
+            g.ss = (f[1][4] - '0') * 10 + f[1][5] - '0';
         }
-        if (s_g.fix) {
-            s_g.lat = coord(f[3], f[4]);
-            s_g.lon = coord(f[5], f[6]);
-            s_g.kmh = *f[7] ? (float)atof(f[7]) * 1.852f : 0;
-            if (*f[8]) s_g.course = (float)atof(f[8]);
+        if (g.fix) {
+            g.lat = coord(f[3], f[4]);
+            g.lon = coord(f[5], f[6]);
+            g.kmh = *f[7] ? (float)atof(f[7]) * 1.852f : 0;
+            if (*f[8]) g.course = (float)atof(f[8]);
         }
         if (strlen(f[9]) >= 6) {
-            s_g.day = (f[9][0] - '0') * 10 + f[9][1] - '0';
-            s_g.mon = (f[9][2] - '0') * 10 + f[9][3] - '0';
-            s_g.year = 2000 + (f[9][4] - '0') * 10 + f[9][5] - '0';
+            g.day = (f[9][0] - '0') * 10 + f[9][1] - '0';
+            g.mon = (f[9][2] - '0') * 10 + f[9][3] - '0';
+            g.year = 2000 + (f[9][4] - '0') * 10 + f[9][5] - '0';
         }
-        s_g.at_ms = esp_timer_get_time() / 1000;
+        g.at_ms = esp_timer_get_time() / 1000;
     } else if (!strcmp(t, "GGA") && n >= 9) {
-        s_g.sats = atoi(f[7]);
-        s_g.hdop = *f[8] ? (float)atof(f[8]) : 0;
+        what = 2;
+        g.sats = atoi(f[7]);
+        g.hdop = *f[8] ? (float)atof(f[8]) : 0;
+    }
+    portENTER_CRITICAL(&s_mux);
+    s_g.sentences++;
+    if (what == 1) {
+        s_g.fix = g.fix; s_g.hh = g.hh; s_g.mm = g.mm; s_g.ss = g.ss; s_g.lat = g.lat; s_g.lon = g.lon;
+        s_g.kmh = g.kmh; s_g.course = g.course; s_g.day = g.day; s_g.mon = g.mon; s_g.year = g.year; s_g.at_ms = g.at_ms;
+    } else if (what == 2) {
+        s_g.sats = g.sats; s_g.hdop = g.hdop;
     }
     portEXIT_CRITICAL(&s_mux);
 }

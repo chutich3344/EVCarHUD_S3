@@ -19,6 +19,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_app_desc.h"
 #include "esp_partition.h"
 #include "esp_ota_ops.h"
 #include "esp_attr.h"
@@ -34,6 +35,8 @@
 #include "vml_link.h"
 #include "gps.h"
 #include "src_arb.h"
+#include "crash.h"
+#include "sdlog.h"
 #include "ble_bd.h"
 #include "dashboard_hlp.h"
 
@@ -612,6 +615,7 @@ static bool ring_put(uint32_t base, uint32_t size, uint32_t *off, const void *d,
 
 static void log_rec(uint8_t type, uint8_t a, uint8_t b, uint8_t c)
 {
+    sdlog_line("rec %u %u %u %u", type, a, b, c);
     if (!s_log_part) return;
     uint32_t t = (uint32_t)(esp_timer_get_time() / 1000000);
     uint8_t r[8] = {type, (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t, a, b, c, 0};
@@ -635,6 +639,9 @@ static void log_txt(const char *fmt, ...)
     if (o > (int)sizeof b - 2) o = sizeof b - 2;
     b[o++] = '\n';
     if (ring_put(LOG_SIZE, TXT_SIZE, &s_txt_off, b, o)) ++s_txt_lines;
+    b[o - 1] = 0;
+    const char *sp = strchr(b, ' ');
+    sdlog_line("%s", sp ? sp + 1 : b);                /* 30/11: chep sang the nho */
 }
 
 /* Doc vung chu (vong): tim dau ghi, dem dong, lay toi da 4 dong cuoi. */
@@ -1217,6 +1224,23 @@ static void vml_task(void *arg)
             board_ui_unlock();
         }
         bt_watch();
+        {                                          /* 30/11: dong trang thai ra the nho moi 5 s; chay on dinh 90 s thi xoa dem sap */
+            static int64_t st_at = 5000;
+            static bool ok_done;
+            int64_t tn = now_ms();
+            if (!ok_done && tn > 90000) { ok_done = true; crash_ok(); }
+            if (tn > st_at && sdlog_state() > 0) {
+                st_at = tn + 5000;
+                gps_info_t g;
+                gps_get(&g);
+                int ow = arb_owner();
+                sdlog_line("TT giu=%s vml=%d ble=%d gps=%s/%dvt/%dkmh/%uB RAM=%uK min=%uK mat=%u",
+                           ow == UI_SRC_VML ? "VML" : ow == UI_SRC_WAZE ? "Waze" : ow == UI_SRC_GOFA ? "GOFA" : "-",
+                           s_state, ble_bd_state(), g.fix ? "fix" : "no", g.sats, (int)(g.kmh + 0.5f), (unsigned)g.bps,
+                           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                           (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), sdlog_lost());
+            }
+        }
         {                                          /* 30/11 ban gop: ghi RAM con trong vao log (1 phut sau khi bat, roi moi 10 phut) */
             static int64_t ram_at = 60000;
             if (now_ms() > ram_at) {
@@ -1355,6 +1379,17 @@ void vml_link_start(void)
         dsc_init(&s_lim_dsc, s_lim_px, LV_COLOR_FORMAT_RGB565A8, 3);
     }
 
+    int bad = crash_bad_boots();                  /* 30/11: sap lien tiep -> che do an toan (tat bot phan moi) */
+    crash_stage(10);
+    if (bad < 3) sdlog_start();
+    {
+        const esp_app_desc_t *ad = esp_app_get_description();
+        sdlog_line("==== EVCarHUD 2.8 gop %s, khoi dong (ly do %d), sap lien tiep %d, RAM %u KB ====", ad ? ad->version : "?",
+                   (int)esp_reset_reason(), bad, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+        char cr[300];
+        if (crash_text(cr, sizeof cr)) sdlog_line("%s", cr);
+    }
+    crash_stage(11);
     esp_bt_controller_config_t cc = BT_CONTROLLER_INIT_CONFIG_DEFAULT();   /* 30/11 ban gop: Classic + BLE (BTDM) */
     esp_err_t e = esp_bt_controller_init(&cc);
     if (e == ESP_OK) e = esp_bt_controller_enable(ESP_BT_MODE_BTDM);
@@ -1371,14 +1406,29 @@ void vml_link_start(void)
         s_state = -1;
         return;
     }
+    crash_stage(12);
     esp_bt_io_cap_t io = ESP_BT_IO_CAP_NONE;
     esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &io, sizeof io);
     board_ui_lock();
     arb_hooks(UI_SRC_VML, vml_gain, vml_lose);
     board_ui_unlock();
-    ble_bd_start();                               /* 30/11: Waze Mod / GOFA / LANE / xADAS qua BLE cung luc */
     log_start();
-    gps_start();                                  /* v15: module GPS rieng IO35 (khong co module thi chi dem 0 byte) */
+    {
+        char cr[300];
+        if (crash_text(cr, sizeof cr)) log_txt("%s", cr);
+    }
+    crash_stage(13);
+    if (bad < 2) ble_bd_start();                  /* 30/11: Waze Mod / GOFA / LANE / xADAS qua BLE cung luc */
+    crash_stage(14);
+    if (bad < 3) gps_start();                     /* v15: module GPS rieng IO35 (khong co module thi chi dem 0 byte) */
+    if (bad >= 2) {
+        log_txt("che do an toan: sap lien tiep %d, tat BLE%s", bad, bad >= 3 ? " + GPS + the nho" : "");
+        board_ui_lock();
+        ui_toast(bad >= 3 ? "Chế độ an toàn: tắt Waze/GOFA, GPS, thẻ nhớ (HUD sập lặp lại)"
+                          : "Chế độ an toàn: tắt Waze/GOFA (HUD sập lặp lại)");
+        board_ui_unlock();
+    }
+    crash_stage(15);
     xTaskCreate(vml_task, "vml", 8192, NULL, 4, NULL);
     ESP_LOGI(TAG, "SPP len, RAM trong con %u byte", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }

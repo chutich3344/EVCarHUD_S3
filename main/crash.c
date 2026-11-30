@@ -1,0 +1,104 @@
+/* Xem crash.h. Bat esp_panic_handler bang -Wl,--wrap (CMakeLists): luu ly do, task, PC + 8 tang goi vao RTC_NOINIT. */
+#include "crash.h"
+#include <stdio.h>
+#include <string.h>
+#include "esp_attr.h"
+#include "esp_debug_helpers.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_cpu_utils.h"
+#include "esp_private/panic_internal.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "xtensa_context.h"
+
+#define CR_MAGIC 0x45564352u
+#define BT_N 8
+
+typedef struct {
+    uint32_t magic;
+    uint32_t stage, bad, armed;
+    char reason[40], detail[88], task[16];
+    uint32_t pc[BT_N];
+    uint32_t sum;
+} crash_rec_t;
+
+static RTC_NOINIT_ATTR crash_rec_t s_cr;    /* con nguyen qua khoi dong lai mem (panic / watchdog) */
+static crash_rec_t s_prev;                  /* ban sao luc khoi dong */
+static bool s_have;
+static const char *TAG = "crash";
+
+extern char *g_panic_abort_details;
+extern void __real_esp_panic_handler(panic_info_t *info);
+
+static void IRAM_ATTR cpy(char *d, const char *s, int n)
+{
+    int i = 0;
+    if (s)
+        for (; i < n - 1 && s[i]; i++) d[i] = s[i];
+    d[i] = 0;
+}
+
+void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info)
+{
+    if (s_cr.armed == CR_MAGIC) {
+        s_cr.magic = CR_MAGIC;
+        cpy(s_cr.reason, info->reason ? info->reason : "abort", sizeof s_cr.reason);
+        cpy(s_cr.detail, g_panic_abort_details ? g_panic_abort_details : info->description, sizeof s_cr.detail);
+        TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(info->core);
+        cpy(s_cr.task, t ? pcTaskGetName(t) : "-", sizeof s_cr.task);
+        memset(s_cr.pc, 0, sizeof s_cr.pc);
+        const XtExcFrame *f = (const XtExcFrame *)info->frame;
+        if (f) {
+            esp_backtrace_frame_t bt = {.pc = f->pc, .sp = f->a1, .next_pc = f->a0, .exc_frame = f};
+            s_cr.pc[0] = esp_cpu_process_stack_pc(bt.pc);
+            for (int i = 1; i < BT_N && bt.next_pc; i++) {
+                if (!esp_backtrace_get_next_frame(&bt)) break;
+                s_cr.pc[i] = esp_cpu_process_stack_pc(bt.pc);
+            }
+        }
+    }
+    __real_esp_panic_handler(info);
+}
+
+void crash_boot(void)
+{
+    esp_reset_reason_t rr = esp_reset_reason();
+    bool crashed = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT;
+    if (s_cr.armed != CR_MAGIC || rr == ESP_RST_POWERON || rr == ESP_RST_BROWNOUT) {   /* moi cap nguon: RAM RTC rac */
+        memset(&s_cr, 0, sizeof s_cr);
+        s_cr.armed = CR_MAGIC;
+    }
+    if (crashed) {
+        s_cr.bad++;
+        s_prev = s_cr;
+        s_have = true;
+        if (s_cr.magic != CR_MAGIC) {                      /* watchdog khong qua panic handler */
+            snprintf(s_prev.reason, sizeof s_prev.reason, "%s", rr == ESP_RST_TASK_WDT ? "Task watchdog"
+                     : rr == ESP_RST_INT_WDT ? "Interrupt watchdog" : rr == ESP_RST_WDT ? "Watchdog" : "Panic");
+        }
+    } else {
+        s_cr.bad = 0;
+    }
+    s_cr.magic = 0;
+    s_cr.stage = 0;
+    if (s_have) {
+        char b[300];
+        crash_text(b, sizeof b);
+        ESP_LOGE(TAG, "%s", b);
+    }
+}
+
+int crash_bad_boots(void) { return (int)s_cr.bad; }
+void crash_stage(int s) { s_cr.stage = (uint32_t)s; }
+void crash_ok(void) { s_cr.bad = 0; }
+
+bool crash_text(char *b, size_t n)
+{
+    if (!s_have) { if (n) b[0] = 0; return false; }
+    int o = snprintf(b, n, "Lỗi lần trước (sập liên tiếp %u): %s | %s | task %s | bước %u | PC",
+                     (unsigned)s_prev.bad, s_prev.reason, s_prev.detail, s_prev.task[0] ? s_prev.task : "?",
+                     (unsigned)s_prev.stage);
+    for (int i = 0; i < BT_N && s_prev.pc[i] && o < (int)n - 12; i++) o += snprintf(b + o, n - o, " %08x", (unsigned)s_prev.pc[i]);
+    return true;
+}
