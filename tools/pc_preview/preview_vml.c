@@ -226,7 +226,15 @@ int main(int argc, char **argv)
     ui_set_alert_icon(&sign_d); ui_set_alerts(&n12, 1); run(400); shot("v16_5_cao_toc");
     NOAL(); ui_set_nav_icon(&carr_d); ui_set_nav(true, 2, 650, 0, "EXIT Long Thành", 0); ui_set_speed(88); ui_set_speed_limit(80); run(400); shot("v16_6_loi_ra");
     ui_set_mode(UI_MODE_DAY); ui_set_nav(true, 3, 280, 0, "Võ Văn Kiệt", 0); ui_set_speed(38); ui_set_speed_limit(50); ui_set_alert_icon(&sign_d); ui_set_alerts(&n8, 1); run(400); shot("v16_7_ban_ngay");
-    ui_set_mode(UI_MODE_NIGHT); NOAL(); NONAV(); ui_set_speed(-1); ui_set_speed_limit(50); run(400); shot("v16_8_chua_do"); }
+    ui_set_mode(UI_MODE_NIGHT); NOAL(); NONAV(); ui_set_speed(-1); ui_set_speed_limit(50); run(400); shot("v16_8_chua_do");
+    ui_set_mode(UI_MODE_DAY); NOAL(); ui_set_nav_icon(NULL); ui_set_nav(false, 0, -1, 0, "Nguyễn Văn Linh", 0); ui_set_speed_limit(50); ui_set_speed(42); run(400); shot("v16d_1_khong_dd");
+    ui_set_alert_icon(&sign_d); ui_set_alerts(&n6, 1); run(400); shot("v16d_2_khong_dd_sap_doi_bien");
+    NOAL(); ui_set_nav_icon(&carr_d); ui_set_nav(true, 3, 280, 0, "Võ Văn Kiệt", 0); ui_set_speed(38); run(400); shot("v16d_3_dan_duong");
+    ui_set_alert_icon(&sign_d); ui_set_alerts(&n6, 1); ui_set_speed(54); run(400); shot("v16d_4_dan_duong_sap_doi_bien");
+    NOAL(); ui_set_nav_icon(NULL); ui_set_nav(false, 0, -1, 0, "C.T TP.HCM - Long Thành - Dầu Giây", 0); ui_set_speed_limit(100); ui_set_speed(96);
+    ui_set_alert_icon(&sign_d); ui_set_alerts(&n12, 1); run(400); shot("v16d_5_cao_toc");
+    NOAL(); ui_set_nav_icon(&carr_d); ui_set_nav(true, 2, 650, 0, "EXIT Long Thành", 0); ui_set_speed(88); ui_set_speed_limit(80); run(400); shot("v16d_6_loi_ra");
+    ui_set_mode(UI_MODE_NIGHT); }
     /* ===== v15: man kiem tra GPS (giu 3 s o toc do) ===== */
     ui_info("KIỂM TRA GPS (chạm để tắt)\nChưa nhận byte nào từ module.\nKiểm tra dây: TX module -> IO35 (giắc P3),\nVCC -> 3.3V, GND -> GND.", 30000); run(300); shot("x_v15_gps_chua_co_module");
     ui_info("KIỂM TRA GPS (chạm để tắt)\nDữ liệu: 482 byte/s, 2140 câu NMEA\nVệ tinh: 3   HDOP: 4.8\nCHƯA BẮT ĐƯỢC VỊ TRÍ (chưa Fix)\nĐể chỗ thoáng, lần đầu 30 s - vài phút.\nĐèn module chớp mỗi giây = đã Fix.", 30000); run(300); shot("y_v15_gps_chua_fix");
