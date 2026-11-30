@@ -985,6 +985,14 @@ static void gps_tick(int64_t t)
     gps_info_t g;                                /* gio tu GPS (VML khong gui gio), moi 30 s */
     static int64_t clk_at;
     gps_get(&g);
+    {                                            /* v17: o GPS tren thanh tren theo trang thai (ui_set_gps_mod bo qua khi khong doi) */
+        static int miss;
+        miss = g.bps ? 0 : miss + 1;
+        int st = miss >= 3 ? 0 : g.fix ? 2 : 1;   /* 3 s khong co byte = khong co module / rut day */
+        board_ui_lock();
+        ui_set_gps_mod(st, g.sats);
+        board_ui_unlock();
+    }
     if (g.year >= 2024 && g.mon >= 1 && t - g.at_ms < 3000 && t - clk_at > 30000) {
         clk_at = t;
         int h = g.hh + 7, d = g.day, m = g.mon, y = g.year;
