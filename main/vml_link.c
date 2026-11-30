@@ -1393,8 +1393,8 @@ void vml_link_start(void)
 
     int bad = crash_bad_boots();                  /* 30/11: sap lien tiep -> che do an toan (tat bot phan moi) */
     crash_stage(10);
-#if CONFIG_BT_BLE_ENABLED
-    if (bad < 3) sdlog_start();                   /* the nho: chi ban gop (can cam ung bit-bang) */
+#if CONFIG_EVCARHUD_SDLOG
+    if (bad < 3) sdlog_start();                   /* the nho (cam ung bit-bang nhuong SPI3) */
 #endif
     {
         const esp_app_desc_t *ad = esp_app_get_description();
