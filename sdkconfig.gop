@@ -1,0 +1,33 @@
+# Ban 2.8 GOP (VML SPP + Waze/GOFA/LANE/xADAS BLE): dung SAU sdkconfig.vml. Tam dung 30/11 (treo o logo, dang tim nguyen nhan).
+# 30/11 ban gop: VietMap Live qua Bluetooth thuong (SPP) + Waze Mod / GOFA / LANE / xADAS qua BLE cung luc
+# -> Bluedroid che do kep (Classic + BLE), ble_bd.c thay ble_link.c (NimBLE khong chay chung Classic duoc).
+CONFIG_BT_NIMBLE_ENABLED=n
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+CONFIG_BT_CLASSIC_ENABLED=y
+CONFIG_BT_SPP_ENABLED=y
+CONFIG_BT_BLE_ENABLED=y
+CONFIG_BT_GATTS_ENABLE=y
+CONFIG_BT_GATTC_ENABLE=n
+CONFIG_BT_BLE_SMP_ENABLE=n
+CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
+# 30/11 sua het RAM (assert hci_hal): BLE 1 ket noi (Waze / GOFA / LANE tren cung 1 dien thoai dung chung 1 ket noi)
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=1
+CONFIG_BT_GATT_MAX_SR_ATTRIBUTES=60
+CONFIG_BT_GATT_MAX_SR_PROFILES=4
+CONFIG_BT_A2DP_ENABLE=n
+CONFIG_BT_HFP_ENABLE=n
+CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN=1
+CONFIG_BTDM_CTRL_BR_EDR_MAX_SYNC_CONN=0
+CONFIG_BT_ACL_CONNECTIONS=2
+# 30/11 ban gop: Bluedroid Classic + BLE lam firmware ~ day khe 1,94 MB -> bo log noi bo cua ngan xep Bluetooth (~100 KB)
+CONFIG_BT_STACK_NO_LOG=y
+# 30/11 sua sap lien tuc: ngan xep task BTC (goi GATT / SPP chay o day) 3072 -> 4096
+CONFIG_BT_BTC_TASK_STACK_SIZE=4096
+# the nho: ten file 8.3 (L0001.TXT), khong can ten dai
+CONFIG_FATFS_LFN_NONE=y
+# HUD chi quang ba, khong quet: bo hang doi bao cao quang ba / DTM
+CONFIG_BT_BLE_42_SCAN_EN=n
+CONFIG_BT_BLE_42_DTM_TEST_EN=n

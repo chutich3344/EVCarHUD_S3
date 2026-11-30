@@ -30,6 +30,7 @@ void hlp_dash_external_touch(void);
 /* App LANE (dich vu 4556d001): A1 toc do GPS -> khong co Waze / GOFA thi LANE lam nguon chinh; K1 gio dien thoai. Trong lock UI. */
 void hlp_dash_lane(int kmh);
 void hlp_dash_lane_clock(int64_t unix_s, int tz_min);
+void hlp_dash_lane_speed_only(bool on);           /* 30/11 ban gop: VML giu HUD -> LANE chi cap toc do (khong bat/tat tin hieu) */
 void hlp_dash_set_local_time(int hour, int minute, int second);   /* gio dia phuong, giu ngay dang co */
 
 #ifdef __cplusplus
