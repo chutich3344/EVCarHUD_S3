@@ -21,6 +21,7 @@
 #include "ui_fonts.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define M        10                         /* le man hinh (man cho) */
 #define R_CARD   10

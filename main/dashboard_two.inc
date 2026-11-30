@@ -42,7 +42,7 @@ static void sp_hold(lv_event_t *e)
     }
 }
 static lv_obj_t *two, *w_top, *w_line, *w_chip, *w_chip_dot, *w_chip_l, *w_src, *w_src_l, *w_gps;
-static lv_obj_t *w_ct, *w_ex, *w_ex_l, *w_rs, *w_rs_l;
+static lv_obj_t *w_ct, *w_ct_l, *w_ex, *w_ex_l, *w_rs, *w_rs_l;
 static lv_obj_t *w_sp, *w_kmh, *w_clk, *w_num;
 static lv_obj_t *w_sc, *w_arr, *w_tdist, *w_div, *w_ring, *w_ring_l;
 static lv_obj_t *w_lo, *w_lo_lab, *w_lo_num, *w_lo_unit, *w_lo_img;
@@ -113,6 +113,7 @@ static void build_two(void)
     lv_obj_t *ctl = mk_label(w_ct, &ui_font_cap12, 0, 0, "CT");
     lv_obj_set_style_text_color(ctl, lv_color_white(), 0);
     lv_obj_center(ctl);
+    w_ct_l = ctl;
     w_ex = mk_fill(w_top, 0, 5, 14, 14, 3);                       /* loi ra: o xanh la, mui ten cheo */
     lv_obj_set_style_bg_color(w_ex, lv_color_hex(0x0B7A4B), 0);
     lv_obj_t *ea = mk_image(w_ex, 1, 1, 12 * 256 / 64);
@@ -249,6 +250,9 @@ static void render_two(void)
     else if (nv) lo = 3;
     else if (xa_on) lo = 1;
     else lo = 0;
+    bool vm0 = src == UI_SRC_VML;
+    /* v16 VML (anh chot 30/11): o duoi = SAP TOI (bien tiep / canh bao) neu co; dang dan duong ma khong co thi = bien HIEN TAI */
+    if (vm0) lo = ev ? 2 : nv ? 5 : 0;
 
     /* --- thanh tren --- */
     show(w_chip, xa_on);
@@ -302,18 +306,32 @@ static void render_two(void)
         rx -= 2 + 14;
         lv_obj_set_x(pi[i], rx);
     }
-    show(w_ct, hw);
-    if (hw) {
-        lv_obj_set_x(w_ct, lx);
-        lx += 28 + 5;
+    /* v16 VML: ten duong luon o dong tren ngang chu VML; nhan "C.T ..." -> o xanh la C.T + ten cao toc, "EXIT/Loi ra ..." -> o EXIT */
+    const char *vsn = !vm ? "" : nv ? street_nav : street_now;
+    const char *badge = NULL;
+    if (vm) {
+        if (!strncmp(vsn, "C.T", 3)) { badge = "C.T"; vsn += 3; }
+        else if (!strncasecmp(vsn, "EXIT", 4)) { badge = "EXIT"; vsn += 4; }
+        else if (!strncmp(vsn, "Lối ra", strlen("Lối ra"))) { badge = "EXIT"; vsn += strlen("Lối ra"); }
+        while (*vsn == ' ' || *vsn == ':' || *vsn == '-') vsn++;
     }
-    bool vst = vm && waze && nv && street_nav[0];                  /* 27/11 ban VML: ten duong (tu chi dan re) o dong tren, canh chu VML */
+    bool shw = vm ? badge != NULL : hw;
+    show(w_ct, shw);
+    lv_label_set_text(w_ct_l, badge ? badge : "CT");
+    if (shw) {
+        int bw = text_w(badge ? badge : "CT", &ui_font_cap12) + 12;
+        lv_obj_set_width(w_ct, bw);
+        lv_obj_center(w_ct_l);
+        lv_obj_set_x(w_ct, lx);
+        lx += bw + 5;
+    }
+    bool vst = vm && waze && vsn[0];                  /* 27/11 ban VML: ten duong (tu chi dan re) o dong tren, canh chu VML */
     bool vdb = vm && waze && vml_dbg[0];                           /* v11 thu: byte 14/15 goi bien (do toc do) o dong tren */
     show(w_gps, !waze || vst || vdb);
     if (vst || vdb) {
         char tb[140];
-        if (vst && vdb) snprintf(tb, sizeof tb, "%s  %s", vml_dbg, street_nav);
-        else snprintf(tb, sizeof tb, "%s", vst ? street_nav : vml_dbg);
+        if (vst && vdb) snprintf(tb, sizeof tb, "%s  %s", vml_dbg, vsn);
+        else snprintf(tb, sizeof tb, "%s", vst ? vsn : vml_dbg);
         lv_label_set_text(w_gps, tb);
         lv_label_set_long_mode(w_gps, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(w_gps, &ui_font_txt14, 0);
@@ -355,46 +373,25 @@ static void render_two(void)
     else snprintf(b, sizeof b, vm ? "" : "--:--");                 /* VML khong gui gio: an gio chua chinh */
     lv_label_set_text(w_clk, b);
     show(w_num, true);
-    show(w_hien, bs);
     lv_obj_set_style_border_color(w_sp, bs && level == UI_LEVEL_OVER ? th->over : lv_color_hex(p->bd), 0);
     lv_obj_set_style_border_width(w_sp, bs && level == UI_LEVEL_OVER ? 3 : 1, 0);
-    if (bs) {
-        const lv_font_t *vf = &ui_font_speed72;
+    if (bs) {                                                      /* v16: o trai CHI toc do (to, giua o) */
+        const lv_font_t *vf = &ui_font_speed110;
         char sb[8];
         if (speed < 0) snprintf(sb, sizeof sb, "--");
         else snprintf(sb, sizeof sb, "%d", speed % 1000);
-        if (text_w(sb, vf) > W_SPW - 12) vf = &ui_font_speed62;
+        if (text_w(sb, vf) > W_SPW - 12) vf = &ui_font_speed88;
+        if (text_w(sb, vf) > W_SPW - 12) vf = &ui_font_speed72;
         lv_obj_set_style_text_font(w_num, vf, 0);
         lv_label_set_text(w_num, sb);
-        int vb = 70;                                               /* chan so */
+        int vcap = baseline(vf) * 95 / 100, vb = (W_H - 2 - vcap - 8 - 18) / 2 + vcap;   /* chan so: so + km/h canh giua o */
         lv_obj_set_y(w_num, vb - baseline(vf));
         lv_label_set_text(w_kmh, speed < 0 ? "CHƯA ĐO" : "km/h");
-        lv_obj_set_style_text_font(w_kmh, speed < 0 ? &ui_font_cap12 : &ui_font_txt14, 0);
+        lv_obj_set_style_text_font(w_kmh, speed < 0 ? &ui_font_cap12 : &ui_font_txt16, 0);
         lv_obj_set_style_text_color(w_kmh, lv_color_hex(p->dim), 0);
         lv_obj_set_width(w_kmh, W_SPW - 2);
         lv_obj_set_style_text_align(w_kmh, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(w_kmh, 0, vb + 4);
-        const int BR = 74, bx = (W_SPW - 2 - BR) / 2, by = 100;
-        bool bimg = vml_limit_img && limit <= 0;
-        show(w_bring, !bimg);
-        show(w_blimg, bimg);
-        if (!bimg) {
-            char lb[8];
-            if (limit > 0) snprintf(lb, sizeof lb, "%d", limit % 1000);
-            else snprintf(lb, sizeof lb, "-");
-            lv_obj_set_size(w_bring, BR, BR);
-            lv_obj_set_style_border_width(w_bring, BR * 12 / 100, 0);
-            lv_obj_set_pos(w_bring, bx, by);
-            lv_obj_set_style_text_font(w_bring_l, limit <= 0 || limit >= 100 ? &ui_font_sign32 : &ui_font_sign40, 0);
-            lv_label_set_text(w_bring_l, lb);
-            lv_obj_center(w_bring_l);
-        } else {
-            lv_image_set_src(w_blimg, vml_limit_img); lv_obj_invalidate(w_blimg);
-            lv_image_set_scale(w_blimg, (uint32_t)(BR * 256 / (int)vml_limit_img->header.w));
-            lv_obj_set_pos(w_blimg, bx, by);
-        }
-        lv_obj_set_y(w_hien, by + BR + 3);
-        lv_obj_set_style_text_color(w_hien, lv_color_hex(p->dim), 0);
+        lv_obj_set_pos(w_kmh, 0, vb + 8);
     } else {
         show(w_bring, false);
         show(w_blimg, false);
@@ -417,17 +414,22 @@ static void render_two(void)
     show(w_tdist, nv);
     show(w_div, nv && !bs);
     show(w_vtile, false);
-    show(w_vtxt, bs && !nv);
+    show(w_vtxt, false);
     int R;
-    if (bs) {                                                      /* bien da o o trai: the nay chi co mui ten re */
+    if (bs) {                                                      /* v16 VML: o phai tren = mui ten (nen den) hoac bien HIEN TAI */
         R = 0;
+        bool half = nv || lo;
+        lv_obj_set_height(w_sc, half ? W_HALF : W_H);
+        sh = half ? W_HALF : W_H;
         if (nv) {
+            lv_obj_set_style_bg_color(w_sc, lv_color_hex(0x05070C), 0);    /* nen den cho mui ten de nhin (ca ngay lan dem) */
+            lv_obj_set_style_border_color(w_sc, lv_color_hex(0x2E3450), 0);
             const lv_image_dsc_t *arr = vml_nav_img ? vml_nav_img : arrow_for_turn(turn_now);
-            int A = lo ? 52 : 80;
+            const int A = 56;
             lv_image_set_src(w_arr, arr ? arr : &arrow_straight); lv_obj_invalidate(w_arr);
             lv_image_set_scale(w_arr, (uint32_t)(A * 256 / (arr ? (int)arr->header.w : 64)));
-            lv_obj_set_style_image_recolor(w_arr, fg, 0);
-            lv_obj_set_style_image_recolor_opa(w_arr, arr && arr == vml_nav_img && arr->header.cf != LV_COLOR_FORMAT_A8 ? LV_OPA_TRANSP : LV_OPA_COVER, 0);   /* v12: anh re mau giu nguyen mau */
+            lv_obj_set_style_image_recolor(w_arr, lv_color_white(), 0);
+            lv_obj_set_style_image_recolor_opa(w_arr, arr && arr == vml_nav_img && arr->header.cf != LV_COLOR_FORMAT_A8 ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
             lv_obj_set_style_image_opa(w_arr, LV_OPA_COVER, 0);
             char num[12], d[20];
             const char *u;
@@ -435,16 +437,47 @@ static void render_two(void)
             if (num[0]) snprintf(d, sizeof d, "%s %s", num, u);
             else d[0] = 0;
             lv_label_set_text(w_tdist, d);
-            lv_obj_set_style_text_color(w_tdist, fg, 0);
+            lv_obj_set_style_text_color(w_tdist, lv_color_white(), 0);
             lv_obj_set_width(w_tdist, W_CW - 4);
-            int gh = A + (d[0] ? 4 + (int)ui_font_txt16.line_height : 0), y0 = (sh - 2 - gh) / 2;
+            int gh = A + (d[0] ? 2 + (int)ui_font_txt16.line_height : 0), y0 = (sh - 2 - gh) / 2;
             lv_obj_set_pos(w_arr, (W_CW - 2 - A) / 2, y0);
-            lv_obj_set_y(w_tdist, y0 + A + 4);
-        } else {
-            int y0 = (sh - 2 - 44 - 6 - (int)ui_font_cap12.line_height) / 2;
-            lv_obj_set_pos(w_vtile, (W_CW - 2 - 44) / 2, y0);
-            lv_obj_set_y(w_vtxt, y0 + 50);
-            lv_obj_set_style_text_color(w_vtxt, lv_color_hex(p->dim), 0);
+            lv_obj_set_y(w_tdist, y0 + A + 2);
+        }
+        /* bien HIEN TAI: o phai tren (khong dan duong) hoac o duoi (dan duong, khong co bien sap toi) */
+        lv_obj_t *host = !nv ? w_sc : lo == 5 ? w_lo : NULL;
+        show(w_bring, false);
+        show(w_blimg, false);
+        show(w_hien, host != NULL);
+        if (host) {
+            int hh = host == w_sc ? sh : W_HALF;
+            int BR = hh >= W_H ? 120 : 66;
+            int lh = (int)ui_font_cap12.line_height + 2, by = (hh - 2 - BR - lh) / 2, bx = (W_CW - 2 - BR) / 2;
+            lv_obj_set_parent(w_bring, host);
+            lv_obj_set_parent(w_blimg, host);
+            lv_obj_set_parent(w_hien, host);
+            lv_obj_set_width(w_hien, W_CW - 2);
+            bool bimg = vml_limit_img && limit <= 0;
+            show(w_bring, !bimg);
+            show(w_blimg, bimg);
+            if (!bimg) {
+                char lb[8];
+                if (limit > 0) snprintf(lb, sizeof lb, "%d", limit % 1000);
+                else snprintf(lb, sizeof lb, "-");
+                lv_obj_set_size(w_bring, BR, BR);
+                lv_obj_set_style_border_width(w_bring, BR * 12 / 100, 0);
+                lv_obj_set_pos(w_bring, bx, by);
+                const lv_font_t *rf = BR >= 120 ? (limit >= 100 ? &ui_font_sign40 : &ui_font_num54) : (limit >= 100 ? &ui_font_sign24 : &ui_font_sign32);
+                if (limit <= 0 && rf == &ui_font_num54) rf = &ui_font_sign40;
+                lv_obj_set_style_text_font(w_bring_l, rf, 0);
+                lv_label_set_text(w_bring_l, lb);
+                lv_obj_center(w_bring_l);
+            } else {
+                lv_image_set_src(w_blimg, vml_limit_img); lv_obj_invalidate(w_blimg);
+                lv_image_set_scale(w_blimg, (uint32_t)(BR * 256 / (int)vml_limit_img->header.w));
+                lv_obj_set_pos(w_blimg, bx, by);
+            }
+            lv_obj_set_y(w_hien, by + BR + 2);
+            lv_obj_set_style_text_color(w_hien, lv_color_hex(p->dim), 0);
         }
     } else if (nv) {
         lv_obj_set_width(w_tdist, W_DIVX - 4);
@@ -507,6 +540,12 @@ lower:
     lv_obj_set_style_text_font(w_lo_lab, lo == 3 ? &ui_font_txt14 : &ui_font_cap12, 0);
     show(w_lo, lo != 0);
     show(w_lo_img, lo == 2);
+    if (lo == 5) {                                                 /* v16 VML: o duoi chi co bien HIEN TAI (da dat o tren) */
+        show(w_lo_lab, false);
+        show(w_lo_num, false);
+        show(w_lo_unit, false);
+        lv_obj_set_style_opa(w_lo, LV_OPA_COVER, 0);
+    }
     show(w_tl_house, lo == 4);
     if (lo == 1) {
         static const uint32_t bgN[4] = {0, 0x3A300A, 0x4A0F16, 0}, bgD[4] = {0, 0xFFF4C2, 0xFFE0E4, 0};
@@ -533,6 +572,7 @@ lower:
         lv_obj_set_style_opa(w_lo, LV_OPA_COVER, 0);
     }
     bool sap = lo == 2 && vm && ev->code == 8;                     /* v13: bien tiep theo = the "SAP TOI" vien cam */
+    if (lo == 2) show(w_lo_num, true);
     if (lo == 2) {                                                 /* canh bao phia truoc: bien + khoang cach, nen vang */
         lv_obj_set_style_bg_color(w_lo, sap ? lv_color_hex(night ? 0x2E200A : 0xFFEBD0) : night ? lv_color_hex(0x3A300A) : lv_color_hex(0xFFF4C2), 0);
         lv_obj_set_style_border_color(w_lo, sap ? lv_color_hex(night ? 0xFF9900 : 0xC2410C) : night ? lv_color_hex(0xFFD400) : lv_color_hex(0xB45309), 0);
@@ -640,7 +680,7 @@ lower:
             show(w_lo_unit, false);
         }
     } else {
-        show(w_lo_num, true);
+        show(w_lo_num, lo != 5);
         lv_obj_set_x(w_lo_lab, 4);
         lv_obj_set_width(w_lo_lab, W_CW - 12);
     }
