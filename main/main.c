@@ -208,6 +208,7 @@ void app_main(void)
         ESP_LOGE(TAG, "khong khoi tao duoc man hinh");
         return;
     }
+    crash_watch_start();                                     /* 30/11: canh treo (man hinh dung / khoi dong qua lau) */
     color_test();
     splash();
 
@@ -289,4 +290,5 @@ void app_main(void)
 #endif
     ESP_LOGI(TAG, "EVCarHUD chay (%s). RAM trong con %u byte", demo ? "trinh dien" : "Bluetooth",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    crash_stage(20);                                         /* khoi dong xong (crash.c: qua 40 s chua toi day = treo) */
 }

@@ -255,6 +255,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 
 static uint32_t tick_cb(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
+static volatile uint32_t s_beat;                                   /* 30/11: nhip task LVGL (crash.c canh treo) */
+uint32_t board_lvgl_beat(void) { return s_beat; }
+const char *board_ui_holder(void)
+{
+    TaskHandle_t t = s_mutex ? xSemaphoreGetMutexHolder(s_mutex) : NULL;
+    return t ? pcTaskGetName(t) : "-";
+}
+
 static void lvgl_task(void *arg)
 {
     (void)arg;
@@ -262,6 +270,7 @@ static void lvgl_task(void *arg)
         xSemaphoreTakeRecursive(s_mutex, portMAX_DELAY);
         uint32_t wait = lv_timer_handler();
         xSemaphoreGiveRecursive(s_mutex);
+        s_beat++;
         if (wait < 5) wait = 5;
         if (wait > 40) wait = 40;
         vTaskDelay(pdMS_TO_TICKS(wait));

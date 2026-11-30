@@ -7,6 +7,8 @@
 lv_display_t *board_display_init(void);      /* LVGL + man hinh ngang 320x240 + cam ung; den nen van tat */
 bool board_ui_lock(void);                    /* moi thao tac LVGL ngoai task LVGL phai nam trong lock/unlock */
 void board_ui_unlock(void);
+uint32_t board_lvgl_beat(void);              /* 30/11: tang moi vong task LVGL */
+const char *board_ui_holder(void);           /* task dang giu khoa UI ("-" = khong ai) */
 void board_set_rotated(bool on);             /* xoay hinh + cam ung 180 do (khong luu: main.c luu NVS) */
 bool board_get_rotated(void);
 const char *board_lcd_name(void);            /* chip man hinh dang dung: "ILI9341" / "ST7789" */
