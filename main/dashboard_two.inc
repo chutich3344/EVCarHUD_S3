@@ -49,6 +49,7 @@ static void sp_hold(lv_event_t *e)
     }
 }
 static lv_obj_t *w_pill;
+static lv_obj_t *w_gpm, *w_gpm_l, *w_gpm_d;                  /* 30/11: o GPS ben trai cac o ket noi */
 static lv_obj_t *w_alt[2], *w_alt_l[2];                    /* 30/11 ban gop: app khac dang noi (vien mo, ben trai o nguon) */                                  /* v16 kieu C (VML): thanh tren dang vien thuoc */
 static lv_obj_t *two, *w_top, *w_line, *w_chip, *w_chip_dot, *w_chip_l, *w_src, *w_src_l, *w_gps;
 static lv_obj_t *w_ct, *w_ct_l, *w_ex, *w_ex_l, *w_rs, *w_rs_l;
@@ -164,6 +165,13 @@ static void build_two(void)
         lv_obj_add_event_cb(w_alt[i], src_hold, LV_EVENT_ALL, NULL);
         show(w_alt[i], false);
     }
+    w_gpm = mk_box(w_top, 0, 4, 40, 16);
+    lv_obj_set_style_radius(w_gpm, 8, 0);
+    lv_obj_set_style_border_width(w_gpm, 1, 0);
+    lv_obj_set_style_border_opa(w_gpm, LV_OPA_COVER, 0);
+    w_gpm_d = mk_fill(w_gpm, 5, 5, 6, 6, 3);                     /* cham ve tinh: xanh = da fix */
+    w_gpm_l = mk_label(w_gpm, &ui_font_cap12, 14, 0, "GPS");
+    show(w_gpm, false);
 
     w_sp = mk_box(two, W_SPX, W_Y, W_SPW, W_H);                   /* o toc do */
     lv_obj_add_flag(w_sp, LV_OBJ_FLAG_CLICKABLE);                /* v15: giu 3 s = man kiem tra GPS (ban VML) */
@@ -395,6 +403,24 @@ static void render_two(void)
         lv_obj_set_style_border_color(w_alt[i], lv_color_hex(ac), 0);
         lv_obj_set_style_text_color(w_alt_l[i], lv_color_hex(ac), 0);
         k++;
+    }
+    show(w_gpm, gps_st > 0);                                       /* 30/11: o GPS (chi hien khi co module) */
+    if (gps_st > 0) {
+        char gb[16];
+        if (gps_st == 2 && gps_sats > 0) snprintf(gb, sizeof gb, "GPS %d", gps_sats);
+        else snprintf(gb, sizeof gb, "GPS");
+        lv_label_set_text(w_gpm_l, gb);
+        int gw = 14 + text_w(gb, &ui_font_cap12) + 6;
+        lv_obj_set_width(w_gpm, gw);
+        lv_obj_set_y(w_gpm_l, (16 - 2 - ui_font_cap12.line_height) / 2);
+        rx -= 4 + gw;
+        lv_obj_set_x(w_gpm, rx);
+        bool fx = gps_st == 2;
+        uint32_t gc = fx ? (night ? 0x34D399 : 0x047857) : (night ? 0x8C93A3 : 0x6B7280);
+        lv_obj_set_style_border_color(w_gpm, lv_color_hex(gc), 0);
+        lv_obj_set_style_text_color(w_gpm_l, lv_color_hex(gc), 0);
+        lv_obj_set_style_bg_color(w_gpm_d, lv_color_hex(gc), 0);
+        lv_obj_set_style_bg_opa(w_gpm_d, fx ? LV_OPA_COVER : LV_OPA_40, 0);
     }
     lv_obj_set_style_border_width(w_src, links_manual ? 2 : 0, 0);  /* chon tay: vien trang quanh o nguon */
     lv_obj_set_style_border_color(w_src, lv_color_hex(night ? 0xFFFFFF : 0x14112B), 0);

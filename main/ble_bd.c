@@ -67,8 +67,9 @@ static uint8_t s_ccc_hlp[2], s_ccc_ota[2];
 #define SVC16(u) {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&U_PRI, ESP_GATT_PERM_READ, 2, 2, (uint8_t *)&(u)}}
 #define SVC128(u) {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&U_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)(u)}}
 #define DECL(p) {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&U_CHAR, ESP_GATT_PERM_READ, 1, 1, (uint8_t *)&(p)}}
-#define V128(u) {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)(u), PERM_RW, VAL_MAX, 0, NULL}}
-#define V16(u) {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_16, (uint8_t *)&(u), PERM_RW, VAL_MAX, 0, NULL}}
+/* 30/11: max_length 0 -> Bluedroid KHONG cap 512 byte RAM cho moi gia tri (17 gia tri = 8,7 KB); app tu tra loi nen khong can */
+#define V128(u) {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)(u), PERM_RW, 0, 0, NULL}}
+#define V16(u) {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_16, (uint8_t *)&(u), PERM_RW, 0, 0, NULL}}
 #define CCC(b) {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&U_CCC, PERM_RW, 2, 2, (b)}}
 
 enum { H_SVC, H_TX_D, H_TX, H_RX_D, H_RX, H_RX_CCC, H_CAPS_D, H_CAPS, H_N };
@@ -111,7 +112,8 @@ static int s_tab;                             /* bang dang tao */
 static TaskHandle_t s_task;
 static StreamBufferHandle_t s_rx_sb;
 static MessageBufferHandle_t s_tx_mb;
-typedef struct { uint16_t chr, len; uint8_t d[512]; } gofa_pkt_t;
+#define PK_MAX 260                            /* goi GOFA <= 128 byte, LANE / xADAS ngan */
+typedef struct { uint16_t chr, len; uint8_t d[PK_MAX]; } gofa_pkt_t;
 static QueueHandle_t s_gofa_q;
 static esp_gatt_if_t s_if = ESP_GATT_IF_NONE;
 static volatile int s_state;                  /* 0 chua len, 1 quang ba, 2 co ket noi, -1 loi */
@@ -313,7 +315,7 @@ static esp_gatt_status_t on_write(uint16_t conn, uint16_t h, const uint8_t *d, s
     if (h == s_h[S_LANE][L_W]) { q_push(CH_LANE, d, n); return ESP_GATT_OK; }
     int g = gofa_idx(h);
     if (g) {
-        if (n > 512) return ESP_GATT_INVALID_ATTR_LEN;
+        if (n > PK_MAX) return ESP_GATT_INVALID_ATTR_LEN;
         s_gofa_conn = conn;
         q_push((uint16_t)g, d, n);
         return ESP_GATT_OK;

@@ -137,6 +137,7 @@ static lv_obj_t *rb_scr, *rb_tile, *lbl_rb_title, *lbl_rb_cnt;
 static int set_page, src = UI_SRC_WAZE, rb_src;
 static unsigned links_mask;                                   /* 30/11 ban gop: app dang noi (bit UI_SRC_*) */
 static bool links_manual;
+static int gps_st, gps_sats;                                  /* 30/11: o GPS */
 static void (*source_cb)(int);
 /* nut BOOT trong cai dat: bam 1 lan = sang muc ke, bam 2 lan = chon (cam ung dien tro kho bam) */
 static int set_focus = -1;
@@ -1006,6 +1007,13 @@ void ui_open_settings(void) { settings_open(); }
 void ui_open_settings_page(int page) { settings_open(); set_page = page ? 1 : 0; settings_render(); }
 
 void ui_set_source(int s) { src = (s == UI_SRC_GOFA || s == UI_SRC_VML) ? s : UI_SRC_WAZE; render_standby(); render_all(); }
+void ui_set_gps_mod(int state, int sats)
+{
+    if (state == gps_st && (state != 2 || sats == gps_sats)) return;
+    gps_st = state;
+    gps_sats = sats;
+    render_all();
+}
 void ui_set_links(unsigned mask, int owner, bool manual) { (void)owner; links_mask = mask; links_manual = manual; render_all(); }
 void ui_set_source_hook(void (*cb)(int)) { source_cb = cb; }
 void ui_test_switch(int want) { rb_start(want); }

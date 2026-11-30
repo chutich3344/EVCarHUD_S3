@@ -70,7 +70,11 @@ static const char *TAG = "board";
 
 #define LCD_SPI_HOST SPI2_HOST
 #define TP_SPI_HOST  SPI3_HOST
+#if CONFIG_EVCARHUD_VML
+#define DRAW_LINES   12                   /* 30/11 ban gop: bot 10 KB RAM DMA cho Bluetooth kep */
+#else
 #define DRAW_LINES   20                   /* bo dem ve tung phan: 320 x 20 diem x 2 byte, 2 bo, RAM DMA */
+#endif
 
 #define BL_TIMER   LEDC_TIMER_0
 #define BL_CHANNEL LEDC_CHANNEL_0

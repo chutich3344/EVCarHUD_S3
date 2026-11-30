@@ -1029,6 +1029,14 @@ static void gps_tick(int64_t t)
     gps_info_t g;                                /* gio tu GPS (VML khong gui gio), moi 30 s */
     static int64_t clk_at;
     gps_get(&g);
+    {                                            /* 30/11: o GPS tren thanh tren (ui_set_gps_mod tu bo qua khi khong doi) */
+        static int miss;
+        miss = g.bps ? 0 : miss + 1;
+        int st = miss >= 3 ? 0 : g.fix ? 2 : 1;   /* 3 s khong co byte nao = khong co module / rut day */
+        board_ui_lock();
+        ui_set_gps_mod(st, g.sats);
+        board_ui_unlock();
+    }
     if (g.year >= 2024 && g.mon >= 1 && t - g.at_ms < 3000 && t - clk_at > 30000) {
         clk_at = t;
         int h = g.hh + 7, d = g.day, m = g.mon, y = g.year;
@@ -1364,7 +1372,7 @@ void vml_link_start(void)
     s_sign_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);
     s_warn_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);   /* v12: anh re mau (RGB565A8) */
     s_lim_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);
-    s_rx = xStreamBufferCreate(16 * 1024, 1);
+    s_rx = xStreamBufferCreate(8 * 1024, 1);       /* 30/11 ban gop: 16 -> 8 KB nhuong RAM cho BLE */
     if (!s_pkt || !s_work || !s_nav_px || !s_sign_px || !s_warn_px || !s_rx) {
         ESP_LOGE(TAG, "thieu RAM");
         s_state = -1;
@@ -1428,6 +1436,8 @@ void vml_link_start(void)
                           : "Chế độ an toàn: tắt Waze/GOFA (HUD sập lặp lại)");
         board_ui_unlock();
     }
+    log_txt("RAM sau khi bat Bluetooth: %u KB (lon nhat %u KB)", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+            (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     crash_stage(15);
     xTaskCreate(vml_task, "vml", 8192, NULL, 4, NULL);
     ESP_LOGI(TAG, "SPP len, RAM trong con %u byte", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));

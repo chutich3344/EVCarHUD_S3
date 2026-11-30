@@ -14,14 +14,15 @@ CONFIG_BT_GATTS_ENABLE=y
 CONFIG_BT_GATTC_ENABLE=n
 CONFIG_BT_BLE_SMP_ENABLE=n
 CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
-# BLE toi da 2 ket noi (2 dien thoai, hoac Waze/GOFA tren 1 may + LANE may khac); van quang ba khi con cho
-CONFIG_BTDM_CTRL_BLE_MAX_CONN=2
+# 30/11 sua het RAM (assert hci_hal): BLE 1 ket noi (Waze / GOFA / LANE tren cung 1 dien thoai dung chung 1 ket noi)
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=1
 CONFIG_BT_GATT_MAX_SR_ATTRIBUTES=60
+CONFIG_BT_GATT_MAX_SR_PROFILES=4
 CONFIG_BT_A2DP_ENABLE=n
 CONFIG_BT_HFP_ENABLE=n
 CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN=1
 CONFIG_BTDM_CTRL_BR_EDR_MAX_SYNC_CONN=0
-CONFIG_BT_ACL_CONNECTIONS=3
+CONFIG_BT_ACL_CONNECTIONS=2
 # LVGL dung heap chung (malloc) thay o nho rieng 48 KB: anh VML (mui ten A8, bien RGB565A8) phong to/thu nho can bo dem tam,
 # o 48 KB het cho -> LVGL treo -> HUD khoi dong lai giua luc dan duong (27/11).
 CONFIG_LV_USE_BUILTIN_MALLOC=n
@@ -32,3 +33,6 @@ CONFIG_BT_STACK_NO_LOG=y
 CONFIG_BT_BTC_TASK_STACK_SIZE=4096
 # the nho: ten file 8.3 (L0001.TXT), khong can ten dai
 CONFIG_FATFS_LFN_NONE=y
+# HUD chi quang ba, khong quet: bo hang doi bao cao quang ba / DTM
+CONFIG_BT_BLE_42_SCAN_EN=n
+CONFIG_BT_BLE_42_DTM_TEST_EN=n
