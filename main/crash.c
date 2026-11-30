@@ -19,7 +19,7 @@
 
 typedef struct {
     uint32_t magic;
-    uint32_t stage, bad, armed, hung;
+    uint32_t stage, bad, armed, hung, note;
     char reason[40], detail[88], task[16];
     uint32_t pc[BT_N];
     uint32_t sum;
@@ -82,9 +82,13 @@ void crash_boot(void)
             snprintf(s_prev.reason, sizeof s_prev.reason, "%s", rr == ESP_RST_SW ? "Treo" : rr == ESP_RST_TASK_WDT ? "Task watchdog"
                      : rr == ESP_RST_INT_WDT ? "Interrupt watchdog" : rr == ESP_RST_WDT ? "Watchdog" : "Panic");
         }
+    } else if (rr == ESP_RST_SW && s_cr.armed == CR_MAGIC && s_cr.note == CR_MAGIC) {   /* firmware tu khoi dong lai co chu y */
+        s_prev = s_cr;
+        s_have = true;
     } else {
         s_cr.bad = 0;
     }
+    s_cr.note = 0;
     s_cr.magic = 0;
     s_cr.hung = 0;
     s_cr.stage = 0;
@@ -130,6 +134,12 @@ void crash_watch_start(void)
     if (esp_timer_create(&a, &t) == ESP_OK) esp_timer_start_periodic(t, 5000000);
 }
 
+void crash_note(const char *why)
+{
+    snprintf(s_cr.reason, sizeof s_cr.reason, "%s", why);
+    s_cr.note = CR_MAGIC;
+}
+
 int crash_bad_boots(void) { return (int)s_cr.bad; }
 void crash_stage(int s) { s_cr.stage = (uint32_t)s; }
 void crash_ok(void) { s_cr.bad = 0; }
@@ -137,6 +147,7 @@ void crash_ok(void) { s_cr.bad = 0; }
 bool crash_text(char *b, size_t n)
 {
     if (!s_have) { if (n) b[0] = 0; return false; }
+    if (s_prev.note == CR_MAGIC) return snprintf(b, n, "Lần trước HUD tự khởi động lại: %s", s_prev.reason), true;
     int o = snprintf(b, n, "Lỗi lần trước (sập liên tiếp %u): %s | %s | task %s | bước %u | PC",
                      (unsigned)s_prev.bad, s_prev.reason, s_prev.detail, s_prev.task[0] ? s_prev.task : "?",
                      (unsigned)s_prev.stage);

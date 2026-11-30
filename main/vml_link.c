@@ -972,6 +972,8 @@ static void hud_restart(uint8_t why)
         s_btq_r++;
         log_rec(6, e & 0xFF, e >> 8 & 0xFF, e >> 16 & 0xFF);
     }
+    crash_note(why == 11 ? "ghep doi loi 2 lan" : why == 12 ? "ACL 20 s khong mo SPP" : why == 9 ? "cham ACL 3 lan khong mo SPP"
+               : why == 10 ? "giu o nguon / Bluetooth ket" : "Bluetooth");
     vTaskDelay(pdMS_TO_TICKS(1200));
     esp_restart();
 }
