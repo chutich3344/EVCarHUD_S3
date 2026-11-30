@@ -1,6 +1,6 @@
 # Ban 2.8 VML (CONFIG_EVCARHUD_VML, sdkconfig.vml): Bluetooth thuong SPP cho VietMap Live thay Bluetooth LE.
 if(CONFIG_EVCARHUD_VML)
-    set(link_src "vml_link.c")
+    set(link_src "vml_link.c" "gps.c")
 else()
     set(link_src "ble_link.c")
 endif()

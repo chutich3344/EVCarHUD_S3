@@ -32,6 +32,7 @@
 #include "board.h"
 #include "dashboard.h"
 #include "vml_link.h"
+#include "gps.h"
 
 static const char *TAG = "vml";
 static void log_rec(uint8_t type, uint8_t a, uint8_t b, uint8_t c);
@@ -241,6 +242,8 @@ static void cd_feed(int k, int32_t m, int64_t t)
         if (dt < 2500 || dt > 8000) continue;
         int v = (int)((c->m[j] - m) * 3600 / dt);                      /* km/h */
         if (v < 0 || v > 200) return;
+        int g;
+        if (gps_speed(&g)) return;                                    /* v15: co GPS thi bo uoc tinh tu met */
         s_spd = v;
         s_spd_src = k;
         s_spd_at = t;
@@ -420,8 +423,23 @@ static void tick_speed(void)                  /* moi vong vml_task: het han toc 
             last = s_spd;
         }
     }
+    {                                            /* v15: toc do GPS (module rieng) uu tien, cap nhat moi giay */
+        static int64_t gat;
+        int g;
+        if (t - gat >= 500 && gps_speed(&g)) {
+            gat = t;
+            if (g != s_spd || s_spd_src != 2) {
+                board_ui_lock();
+                ui_set_speed(g);
+                board_ui_unlock();
+            }
+            s_spd = g;
+            s_spd_src = 2;
+            s_spd_at = t;
+        }
+    }
     /* v14: nguon met bien tiep buoc 10 m: di cham (< 12 km/h) mat > 3 s moi doi -> giu 6 s cho do nhap nhay "--" */
-    if (s_spd >= 0 && t - s_spd_at > (s_spd_src == 1 ? 6000 : 3000)) {
+    if (s_spd >= 0 && t - s_spd_at > (s_spd_src == 1 ? 6000 : 3000)) {   /* GPS: 3 s khong co Fix */
         s_spd = -1;
         board_ui_lock();
         ui_set_speed(-1);                        /* mat toc do: ve giao dien bien to */
@@ -668,9 +686,10 @@ static void img_scan(void)
     s_img_off = off > IMG_SIZE ? IMG_SIZE : off;
 }
 
+static bool s_gps_view;
 void ui_info_long_press(void)                 /* goi trong luong LVGL (da khoa UI) */
 {
-    if (!s_log_part) return;
+    if (!s_log_part || s_gps_view) return;   /* v15: dang o man GPS thi giu lau khong xoa log */
     esp_partition_erase_range(s_log_part, 0, LOG_SIZE + TXT_SIZE + IMG_SIZE);
     s_log_off = 0;
     s_txt_off = 0;
@@ -920,9 +939,80 @@ static void hud_restart(uint8_t why)
     esp_restart();
 }
 
+/* ---------- v15: man kiem tra GPS (giu 3 s o toc do) + gio tu GPS ---------- */
+static volatile bool s_gps_req;
+void ui_speed_long_press(void) { s_gps_req = true; }   /* luong LVGL */
+
+static void gps_text(char *b, size_t n)
+{
+    gps_info_t g;
+    gps_get(&g);
+    int o = snprintf(b, n, "KIỂM TRA GPS (chạm để tắt)\n");
+    if (!g.bytes) {
+        snprintf(b + o, n - o, "Chưa nhận byte nào từ module.\nKiểm tra dây: TX module -> IO35 (giắc P3),\nVCC -> 3.3V, GND -> GND.");
+        return;
+    }
+    o += snprintf(b + o, n - o, "Dữ liệu: %u byte/s, %u câu NMEA%s\n", (unsigned)g.bps, (unsigned)g.sentences,
+                  g.bps && !g.sentences ? " (sai tốc độ baud?)" : "");
+    o += snprintf(b + o, n - o, "Vệ tinh: %d   HDOP: %.1f\n", g.sats, g.hdop);
+    if (!g.fix) {
+        snprintf(b + o, n - o, "CHƯA BẮT ĐƯỢC VỊ TRÍ (chưa Fix)\nĐể chỗ thoáng, lần đầu 30 s - vài phút.\nĐèn module chớp mỗi giây = đã Fix.");
+        return;
+    }
+    int h = (g.hh + 7) % 24;
+    snprintf(b + o, n - o, "ĐÃ FIX\nTốc độ: %.0f km/h   Hướng: %.0f°\n%.5f, %.5f\nGiờ GPS: %02d:%02d:%02d  %02d/%02d/%04d",
+             g.kmh, g.course, g.lat, g.lon, h, g.mm, g.ss, g.day, g.mon, g.year);
+}
+
+static void gps_tick(int64_t t)
+{
+    static int64_t at;
+    if (s_gps_req) {
+        s_gps_req = false;
+        s_gps_view = true;
+        char b[400];
+        gps_text(b, sizeof b);
+        board_ui_lock();
+        ui_info(b, 600000);
+        board_ui_unlock();
+        at = t;
+    }
+    if (t - at < 1000) return;
+    at = t;
+    if (s_gps_view) {
+        char b[400];
+        gps_text(b, sizeof b);
+        board_ui_lock();
+        s_gps_view = ui_info_set(b);
+        board_ui_unlock();
+    }
+    gps_info_t g;                                /* gio tu GPS (VML khong gui gio), moi 30 s */
+    static int64_t clk_at;
+    gps_get(&g);
+    if (g.year >= 2024 && g.mon >= 1 && t - g.at_ms < 3000 && t - clk_at > 30000) {
+        clk_at = t;
+        int h = g.hh + 7, d = g.day, m = g.mon, y = g.year;
+        static const int md[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (h >= 24) {
+            h -= 24;
+            int dm = md[m - 1] + (m == 2 && y % 4 == 0);
+            if (++d > dm) { d = 1; if (++m > 12) { m = 1; ++y; } }
+        }
+        int yy = m < 3 ? y - 1 : y;              /* thu trong tuan (Sakamoto), 0 = Chu nhat */
+        static const int tk[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+        int wd = (yy + yy / 4 - yy / 100 + yy / 400 + tk[m - 1] + d) % 7;
+        board_ui_lock();
+        ui_set_time(h, g.mm, wd);
+        ui_set_date(d, m);
+        ui_set_clock_synced(true);
+        board_ui_unlock();
+    }
+}
+
 static void bt_watch(void)
 {
     int64_t t = now_ms();
+    gps_tick(t);
     while (s_btq_r != s_btq_w) {                 /* su kien BT -> log */
         uint32_t e = s_btq[s_btq_r % 16];
         s_btq_r++;
@@ -1211,6 +1301,7 @@ void vml_link_start(void)
     esp_bt_io_cap_t io = ESP_BT_IO_CAP_NONE;
     esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &io, sizeof io);
     log_start();
+    gps_start();                                  /* v15: module GPS rieng IO35 (khong co module thi chi dem 0 byte) */
     xTaskCreate(vml_task, "vml", 8192, NULL, 4, NULL);
     ESP_LOGI(TAG, "SPP len, RAM trong con %u byte", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }

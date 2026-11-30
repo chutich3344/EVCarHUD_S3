@@ -215,6 +215,11 @@ int main(int argc, char **argv)
     NONAV(); run(200); hold(6);
     ui_set_speed(-1); run(300); shot("w_v12_mat_toc_do"); hold(12);
     printf("V12_END %d\n", frame_no);
+    /* ===== v15: man kiem tra GPS (giu 3 s o toc do) ===== */
+    ui_info("KIỂM TRA GPS (chạm để tắt)\nChưa nhận byte nào từ module.\nKiểm tra dây: TX module -> IO35 (giắc P3),\nVCC -> 3.3V, GND -> GND.", 30000); run(300); shot("x_v15_gps_chua_co_module");
+    ui_info("KIỂM TRA GPS (chạm để tắt)\nDữ liệu: 482 byte/s, 2140 câu NMEA\nVệ tinh: 3   HDOP: 4.8\nCHƯA BẮT ĐƯỢC VỊ TRÍ (chưa Fix)\nĐể chỗ thoáng, lần đầu 30 s - vài phút.\nĐèn module chớp mỗi giây = đã Fix.", 30000); run(300); shot("y_v15_gps_chua_fix");
+    ui_info("KIỂM TRA GPS (chạm để tắt)\nDữ liệu: 486 byte/s, 2532 câu NMEA\nVệ tinh: 9   HDOP: 0.9\nĐÃ FIX\nTốc độ: 42 km/h   Hướng: 84°\n10.76872, 106.69280\nGiờ GPS: 09:42:17  30/11/2026", 30000); run(300); shot("z_v15_gps_da_fix");
+    ui_info("", 1); run(50); ui_set_speed_limit(50); NOAL(); NONAV(); ui_set_speed(42); ui_set_time(9, 42, 1); run(400); shot("zz_v15_toc_do_gps");
     { lv_mem_monitor_t mm; lv_mem_monitor(&mm); printf("LVGL mem: tong %u, dung max %u, phan manh %u%%\n", (unsigned)mm.total_size, (unsigned)mm.max_used, mm.frag_pct); }
     return 0;
 }

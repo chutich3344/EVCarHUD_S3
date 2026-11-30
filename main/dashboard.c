@@ -622,10 +622,11 @@ void ui_toast(const char *text)
 }
 
 /* Bang chu toan man tren lop tren cung (ban VML thu: tom tat log lan chay truoc). Cham hoac het gio thi tat. */
-static lv_obj_t *info_box;
-static void info_close(lv_timer_t *t) { (void)t; if (info_box) { lv_obj_delete(info_box); info_box = NULL; } }   /* timer 1 lan: LVGL tu xoa */
+static lv_obj_t *info_box, *info_lbl;
+static void info_close(lv_timer_t *t) { if (t && lv_timer_get_user_data(t) != info_box) return;   /* timer cua bang cu khong xoa bang moi */ if (info_box) { lv_obj_delete(info_box); info_box = NULL; } }   /* timer 1 lan: LVGL tu xoa */
 void __attribute__((weak)) ui_info_long_press(void) {}
 void __attribute__((weak)) ui_src_long_press(void) {}
+void __attribute__((weak)) ui_speed_long_press(void) {}
 static void info_long(lv_event_t *e) { (void)e; ui_info_long_press(); }
 static void info_click(lv_event_t *e) { (void)e; if (info_box) { lv_obj_delete_async(info_box); info_box = NULL; } }
 void ui_info(const char *text, int ms)
@@ -647,8 +648,16 @@ void ui_info(const char *text, int ms)
     lv_obj_set_style_text_color(l, lv_color_white(), 0);
     lv_obj_set_style_text_line_space(l, -2, 0);
     lv_label_set_text(l, text);
-    lv_timer_t *t = lv_timer_create(info_close, ms, NULL);
+    info_lbl = l;
+    lv_timer_t *t = lv_timer_create(info_close, ms, info_box);
     lv_timer_set_repeat_count(t, 1);
+}
+
+bool ui_info_set(const char *text)              /* doi chu bang dang hien; false = bang da tat (nguoi dung cham) */
+{
+    if (!info_box) return false;
+    lv_label_set_text(info_lbl, text);
+    return true;
 }
 
 static void on_click(lv_event_t *e)

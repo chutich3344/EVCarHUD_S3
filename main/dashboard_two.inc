@@ -30,6 +30,17 @@ static void src_hold(lv_event_t *e)
         ui_src_long_press();
     }
 }
+static void sp_hold(lv_event_t *e)
+{
+    static uint32_t t0;
+    static bool done;
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) { t0 = lv_tick_get(); done = false; }
+    else if ((c == LV_EVENT_PRESSING || c == LV_EVENT_LONG_PRESSED_REPEAT) && !done && lv_tick_elaps(t0) > 3000) {
+        done = true;
+        ui_speed_long_press();
+    }
+}
 static lv_obj_t *two, *w_top, *w_line, *w_chip, *w_chip_dot, *w_chip_l, *w_src, *w_src_l, *w_gps;
 static lv_obj_t *w_ct, *w_ex, *w_ex_l, *w_rs, *w_rs_l;
 static lv_obj_t *w_sp, *w_kmh, *w_clk, *w_num;
@@ -130,6 +141,8 @@ static void build_two(void)
     lv_obj_add_event_cb(w_src, src_hold, LV_EVENT_ALL, NULL);
 
     w_sp = mk_box(two, W_SPX, W_Y, W_SPW, W_H);                   /* o toc do */
+    lv_obj_add_flag(w_sp, LV_OBJ_FLAG_CLICKABLE);                /* v15: giu 3 s = man kiem tra GPS (ban VML) */
+    lv_obj_add_event_cb(w_sp, sp_hold, LV_EVENT_ALL, NULL);
     w_card(w_sp);
     w_kmh = mk_label(w_sp, &ui_font_txt14, 9, 6, "km/h");
     w_clk = mk_label_w(w_sp, &ui_font_txt14, W_SPW - 2 - 9 - 60, 6, 60, LV_TEXT_ALIGN_RIGHT);

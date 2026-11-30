@@ -11,7 +11,7 @@ Script doc ca hai, khe nao co ban ghi hop le thi giai ma. Doc flash KHONG xoa lo
 Ban ghi 8 byte: [loai][giay 24 bit][d0 d1 d2][0]
   1 goi 0101 ngan (25 byte, 3 byte du lieu "86 A0 xx")   2 goi 0101 29 byte (byte 14, 15, 20 = bien hien tai)
   3 VML noi   4 VML ngat   5 chi dan (d0: 1 re / 2 bien tiep / 3 canh bao, d1d2 = met/10, 0xFFFF = khong co)   0x10 bat HUD
-  v14: 6 Bluetooth (d0 = su kien, d1 = ma)   7 toc do (d0 km/h, 255 = chua do; d1 nguon 1 = byte 14-15, 2 = met bien tiep)
+  v14: 6 Bluetooth (d0 = su kien, d1 = ma)   7 toc do (d0 km/h, 255 = chua do; d1 nguon 1 = byte 14-15, 2 = met bien tiep, 3 = GPS)
        8 so goi trong 1 phut (d0 = 0101, d1 = 40FE, d2 = 02FF nhip tim)
   v14: ban ghi va chu XOAY VONG theo sector 4 KB (luon co 1 sector trong truoc dau ghi) -> script sap lai tu cu den moi.
 """
@@ -80,7 +80,7 @@ def decode(data):
         elif r[0] == 6:
             info = f"{BT.get(d[0], d[0])}" + (f" {d[1]} (0x{d[1]:02X})" if d[0] in (2, 3, 4, 7) else "")
         elif r[0] == 7:
-            info = "chua do" if d[0] == 255 else f"{d[0]} km/h (nguon {'byte 14-15' if d[1] == 1 else 'met bien tiep'})"
+            info = "chua do" if d[0] == 255 else f"{d[0]} km/h (nguon {({1: 'byte 14-15', 2: 'met bien tiep', 3: 'GPS'}).get(d[1], d[1])})"
         elif r[0] == 8:
             info = f"0101={d[0]} 40FE={d[1]} nhip_tim={d[2]}" + ("  <- VML IM" if not d[2] else "")
         elif r[0] == 0x10:
