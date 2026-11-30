@@ -262,7 +262,11 @@ static void c_style(bool nv, int lo, bool sap)
     lv_obj_set_style_bg_grad_dir(w_ct, LV_GRAD_DIR_VER, 0);
     if (ov) c_card(w_sp, n ? 0x3A1620 : 0xFFE4E6, n ? 0x1A0B10 : 0xFFF1F2, 0xFF5A5F, 0xFF3B47, 3);
     else c_card(w_sp, BG, BG, BD, 0, 0);
-    if (nv) c_card(w_sc, 0x0E1018, 0x000000, n ? BD : 0x111827, 0, 0);
+    if (nv) {                                                      /* 30/11 anh: the mui ten cung nen voi man (dem den / ngay trang), mui ten doi lap */
+        c_card(w_sc, BG, BG, BD, 0, 0);
+        lv_obj_set_style_image_recolor(w_arr, lv_color_hex(FG), 0);
+        lv_obj_set_style_text_color(w_tdist, lv_color_hex(FG), 0);
+    }
     else c_card(w_sc, BG, BG, BD, 0, 0);
     if (sap) c_card(w_lo, n ? 0x2E1C08 : 0xFFF3E0, n ? 0x160E05 : 0xFFE6C7, n ? 0xB8730F : 0xEA8A0C, 0xFF9F0A, 2);
     else if (lo == 2) c_card(w_lo, n ? 0x34300E : 0xFFF8D6, n ? 0x1A1806 : 0xFFEFB0, n ? 0xB89A10 : 0xC79A06, 0xFFD400, 2);
