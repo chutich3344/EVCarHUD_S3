@@ -25,7 +25,7 @@
 #if CONFIG_EVCARHUD_TOUCH
 #include "esp_lcd_touch.h"
 #include "esp_lcd_touch_xpt2046.h"
-#if CONFIG_EVCARHUD_VML
+#if CONFIG_EVCARHUD_VML && CONFIG_BT_BLE_ENABLED
 #include "esp_lcd_panel_io_interface.h"
 #include "esp_rom_sys.h"
 #endif
@@ -70,7 +70,7 @@ static const char *TAG = "board";
 
 #define LCD_SPI_HOST SPI2_HOST
 #define TP_SPI_HOST  SPI3_HOST
-#if CONFIG_EVCARHUD_VML
+#if CONFIG_EVCARHUD_VML && CONFIG_BT_BLE_ENABLED
 #define DRAW_LINES   12                   /* 30/11 ban gop: bot 10 KB RAM DMA cho Bluetooth kep */
 #else
 #define DRAW_LINES   20                   /* bo dem ve tung phan: 320 x 20 diem x 2 byte, 2 bo, RAM DMA */
@@ -310,7 +310,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     data->point.y = last_y = s_rot ? UI_H - 1 - y : y;
 }
 
-#if CONFIG_EVCARHUD_VML
+#if CONFIG_EVCARHUD_VML && CONFIG_BT_BLE_ENABLED
 /* 30/11 ban 2.8 gop: the nho can bus SPI3 (IO18/23/19/5) ma cam ung cung dang chiem SPI3 (chan khac) -> doc XPT2046
  * bang bit-bang (giong thu vien XPT2046_Bitbang cua CYD), van qua esp_lcd_touch nen toa do / hieu chinh giu nguyen. */
 static esp_err_t bb_rx(esp_lcd_panel_io_t *io, int cmd, void *param, size_t n)

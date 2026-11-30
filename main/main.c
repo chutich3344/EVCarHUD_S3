@@ -208,7 +208,9 @@ void app_main(void)
         ESP_LOGE(TAG, "khong khoi tao duoc man hinh");
         return;
     }
-    crash_watch_start();                                     /* 30/11: canh treo (man hinh dung / khoi dong qua lau) */
+#if CONFIG_BT_BLE_ENABLED
+    crash_watch_start();                                     /* 30/11: canh treo (man hinh dung / khoi dong qua lau), ban gop */
+#endif
     color_test();
     splash();
 

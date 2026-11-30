@@ -1372,7 +1372,11 @@ void vml_link_start(void)
     s_sign_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);
     s_warn_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);   /* v12: anh re mau (RGB565A8) */
     s_lim_px = heap_caps_calloc(1, IMG * IMG * 3, MALLOC_CAP_8BIT);
+#if CONFIG_BT_BLE_ENABLED
     s_rx = xStreamBufferCreate(8 * 1024, 1);       /* 30/11 ban gop: 16 -> 8 KB nhuong RAM cho BLE */
+#else
+    s_rx = xStreamBufferCreate(16 * 1024, 1);
+#endif
     if (!s_pkt || !s_work || !s_nav_px || !s_sign_px || !s_warn_px || !s_rx) {
         ESP_LOGE(TAG, "thieu RAM");
         s_state = -1;
@@ -1389,7 +1393,9 @@ void vml_link_start(void)
 
     int bad = crash_bad_boots();                  /* 30/11: sap lien tiep -> che do an toan (tat bot phan moi) */
     crash_stage(10);
-    if (bad < 3) sdlog_start();
+#if CONFIG_BT_BLE_ENABLED
+    if (bad < 3) sdlog_start();                   /* the nho: chi ban gop (can cam ung bit-bang) */
+#endif
     {
         const esp_app_desc_t *ad = esp_app_get_description();
         sdlog_line("==== EVCarHUD 2.8 gop %s, khoi dong (ly do %d), sap lien tiep %d, RAM %u KB ====", ad ? ad->version : "?",
@@ -1398,9 +1404,16 @@ void vml_link_start(void)
         if (crash_text(cr, sizeof cr)) sdlog_line("%s", cr);
     }
     crash_stage(11);
+#if CONFIG_BT_BLE_ENABLED
     esp_bt_controller_config_t cc = BT_CONTROLLER_INIT_CONFIG_DEFAULT();   /* 30/11 ban gop: Classic + BLE (BTDM) */
     esp_err_t e = esp_bt_controller_init(&cc);
     if (e == ESP_OK) e = esp_bt_controller_enable(ESP_BT_MODE_BTDM);
+#else
+    ESP_ERROR_CHECK(esp_bt_controller_mem_release(ESP_BT_MODE_BLE));      /* ban VML rieng: chi Bluetooth thuong */
+    esp_bt_controller_config_t cc = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    esp_err_t e = esp_bt_controller_init(&cc);
+    if (e == ESP_OK) e = esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT);
+#endif
     esp_bluedroid_config_t bc = BT_BLUEDROID_INIT_CONFIG_DEFAULT();
     bc.ssp_en = true;
     if (e == ESP_OK) e = esp_bluedroid_init_with_cfg(&bc);
