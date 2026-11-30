@@ -135,6 +135,8 @@ static lv_timer_t *set_tmr;
 static lv_obj_t *set_tab[2], *set_tab_line[2], *lbl_tab[2], *page_snd, *page_src, *src_card[2], *lbl_src_st[2];
 static lv_obj_t *rb_scr, *rb_tile, *lbl_rb_title, *lbl_rb_cnt;
 static int set_page, src = UI_SRC_WAZE, rb_src;
+static unsigned links_mask;                                   /* 30/11 ban gop: app dang noi (bit UI_SRC_*) */
+static bool links_manual;
 static void (*source_cb)(int);
 /* nut BOOT trong cai dat: bam 1 lan = sang muc ke, bam 2 lan = chon (cam ung dien tro kho bam) */
 static int set_focus = -1;
@@ -627,6 +629,7 @@ static lv_obj_t *info_box, *info_lbl;
 static void info_close(lv_timer_t *t) { if (t && lv_timer_get_user_data(t) != info_box) return;   /* timer cua bang cu khong xoa bang moi */ if (info_box) { lv_obj_delete(info_box); info_box = NULL; } }   /* timer 1 lan: LVGL tu xoa */
 void __attribute__((weak)) ui_info_long_press(void) {}
 void __attribute__((weak)) ui_src_long_press(void) {}
+void __attribute__((weak)) ui_src_click(void) {}
 void __attribute__((weak)) ui_speed_long_press(void) {}
 static void info_long(lv_event_t *e) { (void)e; ui_info_long_press(); }
 static void info_click(lv_event_t *e) { (void)e; if (info_box) { lv_obj_delete_async(info_box); info_box = NULL; } }
@@ -1002,7 +1005,8 @@ void ui_set_sound(bool on, int volume)
 void ui_open_settings(void) { settings_open(); }
 void ui_open_settings_page(int page) { settings_open(); set_page = page ? 1 : 0; settings_render(); }
 
-void ui_set_source(int s) { src = (s == UI_SRC_GOFA || s == UI_SRC_VML) ? s : UI_SRC_WAZE; render_standby(); }
+void ui_set_source(int s) { src = (s == UI_SRC_GOFA || s == UI_SRC_VML) ? s : UI_SRC_WAZE; render_standby(); render_all(); }
+void ui_set_links(unsigned mask, int owner, bool manual) { (void)owner; links_mask = mask; links_manual = manual; render_all(); }
 void ui_set_source_hook(void (*cb)(int)) { source_cb = cb; }
 void ui_test_switch(int want) { rb_start(want); }
 static void gofa_tmr_cb(lv_timer_t *t)
@@ -1299,7 +1303,21 @@ void dashboard_create(lv_obj_t *screen_obj)
 }
 
 /* ======================= toc do / dong ho ======================= */
+static uint32_t gps_spd_tick;
+static bool gps_spd_on;
+static void set_speed(int kmh);
 void ui_set_speed(int kmh)
+{
+    if (gps_spd_on && lv_tick_elaps(gps_spd_tick) < 3000) return;   /* module GPS dang co toc do: uu tien */
+    set_speed(kmh);
+}
+void ui_set_speed_gps(int kmh)
+{
+    gps_spd_on = kmh >= 0;
+    gps_spd_tick = lv_tick_get();
+    set_speed(kmh);
+}
+static void set_speed(int kmh)
 {
     if (kmh >= MOVE_KMH) {                                         /* dang chay / dung yen lau: chon man */
         moving = true;

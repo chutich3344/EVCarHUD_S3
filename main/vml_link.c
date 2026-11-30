@@ -33,6 +33,26 @@
 #include "dashboard.h"
 #include "vml_link.h"
 #include "gps.h"
+#include "src_arb.h"
+#include "ble_bd.h"
+#include "dashboard_hlp.h"
+
+/* 30/11 ban gop: VML chi ve len man khi DANG GIU HUD (src_arb.c); khong giu thi van theo doi trang thai (re, bien...)
+ * de duoc giu lai thi ve lai ngay (vml_repaint). Cac ham ui_* duoi day bi chan khi VML khong giu HUD. */
+static bool vml_own(void) { return arb_owner() == UI_SRC_VML; }
+#define ui_set_nav(...) do { if (vml_own()) ui_set_nav(__VA_ARGS__); } while (0)
+#define ui_set_nav_icon(...) do { if (vml_own()) ui_set_nav_icon(__VA_ARGS__); } while (0)
+#define ui_set_alerts(...) do { if (vml_own()) ui_set_alerts(__VA_ARGS__); } while (0)
+#define ui_set_alert_text(...) do { if (vml_own()) ui_set_alert_text(__VA_ARGS__); } while (0)
+#define ui_set_alert_icon(...) do { if (vml_own()) ui_set_alert_icon(__VA_ARGS__); } while (0)
+#define ui_set_speed_limit(...) do { if (vml_own()) ui_set_speed_limit(__VA_ARGS__); } while (0)
+#define ui_set_limit_icon(...) do { if (vml_own()) ui_set_limit_icon(__VA_ARGS__); } while (0)
+#define ui_set_keep_on(...) do { if (vml_own()) ui_set_keep_on(__VA_ARGS__); } while (0)
+#define ui_set_signal(...) do { if (vml_own()) ui_set_signal(__VA_ARGS__); } while (0)
+#define ui_set_waze(...) do { if (vml_own()) ui_set_waze(__VA_ARGS__); } while (0)
+#define ui_set_phone(...) do { if (vml_own()) ui_set_phone(__VA_ARGS__); } while (0)
+#define ui_set_speed(...) do { if (vml_own()) ui_set_speed(__VA_ARGS__); } while (0)
+static volatile bool s_repaint;
 
 static const char *TAG = "vml";
 static void log_rec(uint8_t type, uint8_t a, uint8_t b, uint8_t c);
@@ -208,6 +228,7 @@ static uint32_t s_turn_m, s_sign_m, s_warn_m, s_sign_min;
 static int64_t s_turn_at, s_sign_at, s_warn_at, s_cur_at;
 static bool s_cur;                           /* dang co goi bien hien tai (0101): giu man chay ca khi khong dan duong */
 static char s_street[96], s_last_text[96], s_warn_txt[96];
+static const lv_image_dsc_t *s_nav_icon;     /* anh re dang dung (ve lai khi VML duoc giu HUD lai) */
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -366,7 +387,8 @@ static void on_guidance(const uint8_t *p, size_t size)
         s_turn_disp = s_turn_m;
         s_turn_at = t;
         s_turn_code = 3;
-        ui_set_nav_icon(blue ? &s_nav_dsc : &s_warn_dsc);
+        s_nav_icon = blue ? &s_nav_dsc : &s_warn_dsc;
+        ui_set_nav_icon(s_nav_icon);
         ui_set_nav(true, 3, m > 100000 ? -1 : (int)m, 0, s_street, 0);
     } else if (0) {
         ESP_LOGI(TAG, "CANH BAO %u m | %s", (unsigned)m, label);
@@ -389,6 +411,7 @@ static void on_guidance(const uint8_t *p, size_t size)
         s_turn = true;
         s_turn_m = m;
         s_turn_at = t;
+        s_nav_icon = NULL;
         ui_set_nav_icon(NULL);
         s_turn_code = 1;
         ui_set_nav(true, 1, (int)m, 0, s_street, 0);
@@ -430,7 +453,7 @@ static void tick_speed(void)                  /* moi vong vml_task: het han toc 
             gat = t;
             if (g != s_spd || s_spd_src != 2) {
                 board_ui_lock();
-                ui_set_speed(g);
+                ui_set_speed_gps(g);                 /* ban gop: GPS luon uu tien, ke ca khi Waze / GOFA giu HUD */
                 board_ui_unlock();
             }
             s_spd = g;
@@ -440,9 +463,11 @@ static void tick_speed(void)                  /* moi vong vml_task: het han toc 
     }
     /* v14: nguon met bien tiep buoc 10 m: di cham (< 12 km/h) mat > 3 s moi doi -> giu 6 s cho do nhap nhay "--" */
     if (s_spd >= 0 && t - s_spd_at > (s_spd_src == 1 ? 6000 : 3000)) {   /* GPS: 3 s khong co Fix */
+        int was = s_spd_src;
         s_spd = -1;
         board_ui_lock();
-        ui_set_speed(-1);                        /* mat toc do: ve giao dien bien to */
+        if (was == 2) ui_set_speed_gps(-1);
+        else ui_set_speed(-1);                   /* mat toc do: ve giao dien bien to */
         board_ui_unlock();
     }
     if (s_turn && s_spd > 0 && s_turn_disp > 0 && dt > 0 && dt < 2000) {
@@ -801,6 +826,11 @@ static size_t s_used, s_expect;
 
 static void on_frame(const uint8_t *p, size_t n)
 {
+    if (n > 13 && ((p[12] == 0x01 && p[13] == 0x01) || (p[12] == 0x40 && p[13] == 0xFE))) {   /* goi du lieu (khong tinh nhip 02FF) */
+        board_ui_lock();
+        arb_data(UI_SRC_VML);
+        board_ui_unlock();
+    }
     if (n == 22 && p[12] == 0x0E && p[13] == 0x00) {
         if (s_handle) esp_spp_write(s_handle, sizeof H1V_INFO - 1, (uint8_t *)H1V_INFO);
         ESP_LOGI(TAG, "app hoi thong tin -> tra loi H1V");
@@ -948,6 +978,9 @@ static void gps_text(char *b, size_t n)
     gps_info_t g;
     gps_get(&g);
     int o = snprintf(b, n, "KIỂM TRA GPS (chạm để tắt)\n");
+    o += snprintf(b + o, n - o, "RAM trống %u KB (thấp nhất %u) · BLE %d\n",           /* 30/11 ban gop: theo doi RAM */
+                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                  (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ble_bd_state());
     if (!g.bytes) {
         snprintf(b + o, n - o, "Chưa nhận byte nào từ module.\nKiểm tra dây: TX module -> IO35 (giắc P3),\nVCC -> 3.3V, GND -> GND.");
         return;
@@ -1089,6 +1122,28 @@ static void bt_watch(void)
     }
 }
 
+/* VML vua duoc giu HUD (src_arb): ve lai tu trang thai dang theo doi. Trong khoa UI. */
+static void vml_repaint(void)
+{
+    if (!vml_own()) return;
+    ui_set_phone(s_handle != 0);
+    if (s_data || s_turn || s_sign || s_warn || s_cur) {
+        ui_set_signal(true);
+        ui_set_waze(true);
+    }
+    if (s_last_lim_shown > 0) ui_set_speed_limit(s_last_lim_shown);
+    if (s_lim) ui_set_limit_icon(&s_lim_dsc);
+    if (s_turn) {
+        ui_set_nav_icon(s_nav_icon);
+        ui_set_nav(true, s_turn_code, (int)s_turn_disp, 0, s_street, 0);
+    }
+    push_alerts();
+    push_live();
+}
+static void vml_gain(void) { s_repaint = true; hlp_dash_lane_speed_only(true); }
+static void vml_lose(void) { hlp_dash_lane_speed_only(false); }
+void ui_src_click(void) { arb_next(); }       /* luong LVGL (da khoa UI): cham o nguon = doi app */
+
 static void vml_task(void *arg)
 {
     uint8_t buf[256];
@@ -1107,6 +1162,7 @@ static void vml_task(void *arg)
             s_autorst = 0;
             s_last_lim = -1;                       /* noi lai: neu VML gui lai bien hien tai thi ve lai (khong xoa bien cu) */
             board_ui_lock();
+            arb_conn(UI_SRC_VML, true);
             ui_set_phone(true);
             if (++s_conn_n > 1) {                  /* ban thu: bao so goi da nhan de biet VML noi lai co gui lai khong */
                 char t[96];
@@ -1135,6 +1191,7 @@ static void vml_task(void *arg)
             s_lost_at = now_ms();
             board_ui_lock();
             ui_set_phone(false);
+            if (arb_up(UI_SRC_WAZE) || arb_up(UI_SRC_GOFA)) arb_conn(UI_SRC_VML, false);   /* app khac dang noi: chuyen ngay */
             board_ui_unlock();
         }
         if (s_lost_at && s_turn && now_ms() - s_lost_at > TURN_LOST_MS) {
@@ -1149,8 +1206,25 @@ static void vml_task(void *arg)
         if (s_lost_at && now_ms() - s_lost_at > GRACE_MS) {
             s_lost_at = 0;
             reset_all();
+            board_ui_lock();
+            arb_conn(UI_SRC_VML, false);
+            board_ui_unlock();
+        }
+        if (s_repaint) {
+            s_repaint = false;
+            board_ui_lock();
+            vml_repaint();
+            board_ui_unlock();
         }
         bt_watch();
+        {                                          /* 30/11 ban gop: ghi RAM con trong vao log (1 phut sau khi bat, roi moi 10 phut) */
+            static int64_t ram_at = 60000;
+            if (now_ms() > ram_at) {
+                ram_at = now_ms() + 600000;
+                log_txt("RAM %u KB, thap nhat %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                        (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+            }
+        }
         if (s_auth_fail) {
             s_auth_fail = false;
             board_ui_lock();
@@ -1281,10 +1355,9 @@ void vml_link_start(void)
         dsc_init(&s_lim_dsc, s_lim_px, LV_COLOR_FORMAT_RGB565A8, 3);
     }
 
-    ESP_ERROR_CHECK(esp_bt_controller_mem_release(ESP_BT_MODE_BLE));
-    esp_bt_controller_config_t cc = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    esp_bt_controller_config_t cc = BT_CONTROLLER_INIT_CONFIG_DEFAULT();   /* 30/11 ban gop: Classic + BLE (BTDM) */
     esp_err_t e = esp_bt_controller_init(&cc);
-    if (e == ESP_OK) e = esp_bt_controller_enable(ESP_BT_MODE_CLASSIC_BT);
+    if (e == ESP_OK) e = esp_bt_controller_enable(ESP_BT_MODE_BTDM);
     esp_bluedroid_config_t bc = BT_BLUEDROID_INIT_CONFIG_DEFAULT();
     bc.ssp_en = true;
     if (e == ESP_OK) e = esp_bluedroid_init_with_cfg(&bc);
@@ -1300,6 +1373,10 @@ void vml_link_start(void)
     }
     esp_bt_io_cap_t io = ESP_BT_IO_CAP_NONE;
     esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &io, sizeof io);
+    board_ui_lock();
+    arb_hooks(UI_SRC_VML, vml_gain, vml_lose);
+    board_ui_unlock();
+    ble_bd_start();                               /* 30/11: Waze Mod / GOFA / LANE / xADAS qua BLE cung luc */
     log_start();
     gps_start();                                  /* v15: module GPS rieng IO35 (khong co module thi chi dem 0 byte) */
     xTaskCreate(vml_task, "vml", 8192, NULL, 4, NULL);
