@@ -686,13 +686,22 @@ lower:
             lv_label_set_text(w_lo_lab, "SẮP TỚI");
             lv_obj_set_style_text_color(w_lo_lab, oc, 0);
             lv_obj_set_y(w_lo_lab, 6);
-            const int IM = 48;
+            /* 30/11 18h anh: bien to hon (66 px), so met o tren, chu "m" o duoi, cot phai */
+            const int IM = 66, IY = 24, IX = 6;
             lv_image_set_scale(w_lo_img, (uint32_t)(IM * 256 / (vml_alert_img ? (int)vml_alert_img->header.w : 48)));
-            lv_obj_set_pos(w_lo_img, 8, 32);
-            const lv_font_t *f = text_w(num, &ui_font_num30) + 14 > W_CW - IM - 18 ? &ui_font_txt16 : &ui_font_num30;
-            w_num_unit(w_lo_num, w_lo_unit, num, unit, f, W_CW - IM - 18, 32 + IM / 2 + baseline(f) * 95 / 200);
-            lv_obj_set_x(w_lo_num, lv_obj_get_style_x(w_lo_num, 0) + IM + 12);
-            lv_obj_set_x(w_lo_unit, lv_obj_get_style_x(w_lo_unit, 0) + IM + 12);
+            lv_obj_set_pos(w_lo_img, IX, IY);
+            int cx = IX + IM + 4, cw = W_CW - 2 - cx - 3;
+            const lv_font_t *f = &ui_font_num30;
+            if (text_w(num, f) > cw) f = &ui_font_dist24;
+            if (text_w(num, f) > cw) f = &ui_font_txt16;
+            lv_obj_set_style_text_font(w_lo_num, f, 0);
+            lv_label_set_text(w_lo_num, num);
+            lv_label_set_text(w_lo_unit, unit);
+            show(w_lo_unit, unit[0] != 0);
+            int ncap = baseline(f) * 95 / 100, uh = (int)ui_font_txt16.line_height;
+            int nb = IY + (IM - ncap - 2 - uh) / 2 + ncap;                 /* chan so: so + don vi canh giua theo bien */
+            lv_obj_set_pos(w_lo_num, cx + (cw - text_w(num, f)) / 2, nb - baseline(f));
+            lv_obj_set_pos(w_lo_unit, cx + (cw - text_w(unit, &ui_font_txt16)) / 2, nb + 2);
         } else {
         show(w_lo_lab, false);
         lv_obj_set_pos(w_lo_img, (W_CW - 2 - 36) / 2, 10);
