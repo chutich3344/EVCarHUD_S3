@@ -168,7 +168,7 @@ static void splash(void)
     lv_screen_load(ui_splash_create(ad ? ad->version : "", SOURCE()));
     char cr[300];
     if (crash_text(cr, sizeof cr)) {                         /* 30/11: loi lan truoc hien ngay tren man chao (ke ca khi treo o day) */
-        lv_obj_t *l = lv_label_create(lv_layer_top());
+        lv_obj_t *l = lv_label_create(lv_layer_sys());              /* tren ca bang LOG VML */
         lv_obj_set_width(l, 310);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_font(l, &ui_font_sm12, 0);
@@ -221,7 +221,7 @@ void app_main(void)
         ESP_LOGE(TAG, "khong khoi tao duoc man hinh");
         return;
     }
-#if CONFIG_EVCARHUD_SDLOG || CONFIG_BT_BLE_ENABLED
+#if CONFIG_EVCARHUD_VML
     crash_watch_start();                                     /* 30/11: canh treo (man hinh dung / khoi dong qua lau) */
 #endif
     color_test();
@@ -287,8 +287,6 @@ void app_main(void)
             ui_toast(t);
             ESP_LOGW(TAG, "%s", t);
         }
-        char cr[300];
-        if (crash_text(cr, sizeof cr)) ui_info(cr, 20000);     /* 30/11: hien chi tiet loi 20 s (chup anh gui de sua) */
     }
     board_ui_unlock();
     crash_stage(3);

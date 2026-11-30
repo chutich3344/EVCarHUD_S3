@@ -148,9 +148,9 @@ menu "EVCarHUD"
         depends on EVCARHUD_VML
         default "VIETMAP_HUD_EVC"
     config EVCARHUD_SDLOG
-        bool "Ban VML: ghi log ra the microSD (cam ung doi sang bit-bang de nhuong SPI3)"
+        bool "Ban VML: ghi log ra the microSD (cam ung doi sang bit-bang de nhuong SPI3) - 30/11 TAT: gan the lam man hinh dung"
         depends on EVCARHUD_VML
-        default y
+        default n
 
     config EVCARHUD_GOFA_UUID_PREFIX
         string "GOFA: tien to Service UUID dinh danh (20 ky tu hex XXXXXXXX-XXXX-XXXX-XXXX, theo cau hinh thong nhat voi GOFA)"
